@@ -54,7 +54,7 @@ output "Invalid Vendor Codename - RTK TriCreate-L T3-DP250813" {
 // The same left arm when it's fed by HDMI instead of USB-C: each input
 // reports its own EDID name (2026-11-28, docked with 2x DP->HDMI + 1x HDMI
 // from the dock), so both names get the same slot.
-output "PNP(TCK) TriCreate-L T3-HDMI250813" {
+output "Invalid Vendor Codename - RTK TriCreate-L T3-HDMI250813" {
     mode "1920x1080@60.004"
     scale 1.0
     transform "normal"
