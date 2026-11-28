@@ -12,7 +12,6 @@ lib.mkIf config.services.fprintd.enable {
     # Display managers
     ############################################################
     sddm.fprintAuth = false;   # KDE
-    gdm.fprintAuth = false;    # GNOME (safe even if unused)
     greetd.fprintAuth = false; # Niri setups
 
     ############################################################

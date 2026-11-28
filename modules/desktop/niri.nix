@@ -126,7 +126,7 @@ lib.mkIf (config.myDesktop.stack == "niri") {
     ];
 
     # IMPORTANT:
-    # Use mkDefault so KDE/GNOME modules can override cleanly if needed
+    # Use mkDefault so other desktop modules can override cleanly if needed
     config.common.default = lib.mkDefault "gtk";
   };
 

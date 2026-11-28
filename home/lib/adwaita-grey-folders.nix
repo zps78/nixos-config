@@ -2,7 +2,7 @@
 #
 # Adwaita with grey, not blue, folder icons. Desktop-agnostic (Inherits=
 # Adwaita, only the folder-equivalent SVGs are touched) - shared by any
-# home config that wants it (home/niri.nix, home/gnome.nix), not
+# home config that wants it (home/niri.nix today), not
 # duplicated per-stack. Activated via dconf
 # org/gnome/desktop/interface icon-theme in the consuming file.
 { runCommand, adwaita-icon-theme }:

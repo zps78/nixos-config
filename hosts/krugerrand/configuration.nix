@@ -31,7 +31,7 @@
     mode  = "0400";
   };
 
-  myDesktop.stack                                = "niri";                     # choose from: "gnome" "kde" "niri" (back from GNOME 2026-11-28)
+  myDesktop.stack                                = "niri";                     # choose from: "kde" "niri" "none"
   myDesktop.primaryUser                          = "zp";
   myDesktop.idle.enable                          = true;                       # laptop
 
@@ -130,7 +130,7 @@
 #   HandleLidSwitchDocked                        = "ignore";
   };
 
-  # Libinput - unused on niri (its own input.kdl handles this); would apply under kde/gnome
+  # Libinput - unused on niri (its own input.kdl handles this); would apply under kde
 # services.libinput.enable                       = true;
 # services.libinput.touchpad.naturalScrolling    = true;
 # services.libinput.mouse.naturalScrolling       = true;

@@ -17,7 +17,7 @@
     # "Open with PDF Arranger" in Nautilus' right-click menu for PDFs, so
     # Papers can stay the default. Nautilus only lists the default app
     # there; this adds the item through nautilus-python (installed and
-    # wired up in modules/desktop/{niri,gnome}.nix). Several selected
+    # wired up in modules/desktop/niri.nix). Several selected
     # PDFs open together in one PDF Arranger window.
     xdg.dataFile."nautilus-python/extensions/pdfarranger-open-with.py".text = ''
       import gi

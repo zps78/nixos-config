@@ -2,18 +2,16 @@
 #
 # Default-application associations. App-specific blocks are gated on the
 # matching myApps.*.enable so a user who hasn't enabled an app never gets
-# a default handler pointing at a missing .desktop file. The GNOME-
-# ecosystem block below is gated on osConfig.myDesktop.stack instead,
-# since those apps (home/niri.nix, home/gnome.nix) have no myApps.*.enable
-# of their own - always-on for every niri/gnome host, not something meant
-# to vary per user. Both stacks land on the same app set (nautilus/papers/
-# loupe/file-roller/foliate), niri.nix and gnome.nix just differ in how
-# much else they bring along (Noctalia, KDE-app hiding, etc.).
+# a default handler pointing at a missing .desktop file. The GTK app
+# block below (nautilus/papers/loupe/file-roller/foliate, installed by
+# home/niri.nix) is gated on osConfig.myDesktop.stack instead, since those
+# apps have no myApps.*.enable of their own - always-on for every niri
+# host, not something meant to vary per user.
 { config, lib, osConfig, ... }:
 
 let
   app = config.myApps;
-  isGnomeEcosystem = builtins.elem osConfig.myDesktop.stack [ "niri" "gnome" ];
+  isNiri = osConfig.myDesktop.stack == "niri";
 
   loupe = "org.gnome.Loupe.desktop";
   papers = "org.gnome.Papers.desktop";
@@ -58,12 +56,12 @@ in
       # separately. Verified each app's real MimeType coverage against
       # its own .desktop file rather than assuming.
 
-      (lib.mkIf isGnomeEcosystem (forEach loupe [
+      (lib.mkIf isNiri (forEach loupe [
         "image/jpeg" "image/png" "image/gif" "image/webp" "image/avif"
         "image/heic" "image/bmp" "image/tiff" "image/svg+xml" "image/jxl"
       ]))
 
-      (lib.mkIf isGnomeEcosystem {
+      (lib.mkIf isNiri {
         "application/pdf"                    = papers;
         "application/x-cbz"                  = papers;
         "application/x-cbr"                  = papers;

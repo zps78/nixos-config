@@ -11,7 +11,7 @@
 # upstream / bisecting the regression at some point, but not worth
 # leaving 3mf thumbnails broken in the meantime.
 #
-# modules/desktop/niri.nix and modules/desktop/gnome.nix now ship a
+# modules/desktop/niri.nix now ships a
 # real extraction-based model/3mf thumbnailer (pulls the slicer's own
 # embedded preview PNG straight out of the 3mf's zip container, so it
 # doesn't depend on Assimp parsing the model at all). For it to

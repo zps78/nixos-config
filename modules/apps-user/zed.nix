@@ -105,10 +105,8 @@
       # regenerates ~/.config/zed/themes/noctalia.json on every
       # wallpaper/theme change; "mode = system" tracks its light/dark
       # switch via the xdg-desktop-portal color-scheme. Swap to the
-      # "* Transparent" variants for a translucent editor. On GNOME,
-      # Stylix's own zed target sets this instead (it sets a plain
-      # string, not this attrset - the two are mutually exclusive, not
-      # mergeable, hence gating rather than always including both).
+      # "* Transparent" variants for a translucent editor. Gated on niri:
+      # Noctalia writes that theme file.
       // lib.optionalAttrs (osConfig.myDesktop.stack == "niri") {
         theme = {
           mode = "system";

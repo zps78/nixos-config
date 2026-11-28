@@ -4,7 +4,6 @@
 {
   imports = [
     ./fonts.nix
-    ./gnome.nix
     ./kde.nix
     ./niri.nix
     ./stream-apps
@@ -14,7 +13,7 @@
     # "none": headless host (kraken) - no compositor, greeter or desktop
     # session; the console is a plain getty. The myDesktop.* options
     # below still exist, since shared modules key users off them.
-    type = lib.types.enum [ "gnome" "kde" "niri" "none" ];
+    type = lib.types.enum [ "kde" "niri" "none" ];
     default = "niri";
     description = "Which desktop stack to enable for this host.";
   };

@@ -46,7 +46,7 @@
     mode  = "0400";
   };
 
-  myDesktop.stack                                = "niri";                     # choose from: "gnome" "kde" "niri"
+  myDesktop.stack                                = "niri";                     # choose from: "kde" "niri" "none"
   myDesktop.primaryUser                          = "zp";                       # admin: SSH, wheel - no autologin
   myDesktop.sessionUser                          = "gt";                       # autologin + Sunshine (niri session owner)
   myDesktop.idle.enable                          = false;                      # headless appliance (dummy plug, SimHub via Wine) - never idle/suspend
@@ -173,7 +173,7 @@
 #   HandleLidSwitchDocked                        = "ignore";
   };
 
-  # Libinput - unused on niri (its own input.kdl handles this); would apply under kde/gnome
+  # Libinput - unused on niri (its own input.kdl handles this); would apply under kde
 # services.libinput.enable                       = true;
 # services.libinput.touchpad.naturalScrolling    = true;
 # services.libinput.mouse.naturalScrolling       = true;
