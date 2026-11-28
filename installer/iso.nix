@@ -5,9 +5,10 @@
 #   nix build .#nixosConfigurations.installer.config.system.build.isoImage
 # then copy result/iso/*.iso onto the Ventoy stick.
 #
-# On top of NixOS's GNOME installer: flakes on, sshd started at boot with
-# the fleet admin keys (install a new host remotely from kuro), basic tools,
-# and a copy of this repo at /etc/nixos-config for offline reference.
+# On top of NixOS's minimal (console) installer - Wi-Fi via `nmtui`: flakes
+# on, sshd started at boot with the fleet admin keys (install a new host
+# remotely from kuro), basic tools, and a copy of this repo at
+# /etc/nixos-config for offline reference.
 # Install a host with:
 #   sudo nixos-install --flake /etc/nixos-config#<host>   (or a fresh git clone)
 { lib, pkgs, inputs, ... }:
