@@ -35,6 +35,15 @@
   myDesktop.primaryUser                          = "zp";
   myDesktop.idle.enable                          = true;                       # laptop
 
+  # niri renders on the NVIDIA dGPU here (hosts/krugerrand/niri/debug.kdl).
+  # NVIDIA's GL driver keeps a large free-buffer pool per process, which in
+  # a Wayland compositor means hundreds of MB of VRAM - niri's NVIDIA notes
+  # recommend this application profile to cap it.
+  environment.etc."nvidia/nvidia-application-profiles-rc.d/50-limit-free-buffer-pool-in-wayland-compositors.json".text = builtins.toJSON {
+    rules = [ { pattern = { feature = "procname"; matches = "niri"; }; profile = "Limit Free Buffer Pool On Wayland Compositors"; } ];
+    profiles = [ { name = "Limit Free Buffer Pool On Wayland Compositors"; settings = [ { key = "GLVidHeapReuseRatio"; value = 0; } ]; } ];
+  };
+
   myHardware = {
     bluetooth.enable                             = true;                       # enable bluetooth on this host
     fingerprint.enable                           = true;                       # enable fingerprint on this host

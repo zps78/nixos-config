@@ -1,13 +1,20 @@
 // ../../hosts/krugerrand/niri/debug.kdl
-// krugerrand-only: hybrid Intel/NVIDIA setups with the compositor
-// rendering on Intel while NVIDIA drives DP-MST outputs are known to
-// corrupt those external outputs - see niri-wm/niri#4492, unresolved
-// upstream as of 2026-09. This debug flag is the documented
-// workaround; trades a bit of extra input lag on the external
-// monitors for no corruption. Confirmed needed here: swapping the
-// dock cable and dropping to 2 of the 3 external streams did not fix
-// the artifacts, matching the issue's own symptom description.
+// krugerrand-only: hybrid Intel/NVIDIA. The dock's outputs (the TriCreate
+// arms) hang off the NVIDIA dGPU, the internal panel off the Intel iGPU.
+//
+// Rendering on Intel (niri's default, the primary node) corrupts the
+// NVIDIA-driven externals - niri-wm/niri#4492. 2026-09 tried the
+// documented flag below alone; 2026-11-28 back on niri it wasn't enough
+// (left arm black, middle flickering, only the right one OK).
+//
+// So niri renders on the NVIDIA GPU: the externals get frames directly,
+// only the internal panel needs a cross-GPU copy. Costs battery (dGPU
+// stays awake) - docked it's awake anyway for the dock outputs. By-path,
+// because renderD128/129 numbering isn't guaranteed. The NVIDIA
+// application profile for niri (VRAM heap) is in
+// hosts/krugerrand/configuration.nix.
 
 debug {
+    render-drm-device "/dev/dri/by-path/pci-0000:01:00.0-render"
     wait-for-frame-completion-before-queueing
 }
