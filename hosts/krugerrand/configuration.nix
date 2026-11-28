@@ -31,7 +31,7 @@
     mode  = "0400";
   };
 
-  myDesktop.stack                                = "gnome";                    # choose from: "gnome" "kde" "niri"
+  myDesktop.stack                                = "niri";                     # choose from: "gnome" "kde" "niri" (back from GNOME 2026-11-28)
   myDesktop.primaryUser                          = "zp";
   myDesktop.idle.enable                          = true;                       # laptop
 

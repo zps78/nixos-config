@@ -46,6 +46,15 @@ output "Invalid Vendor Codename - RTK TriCreate-L T3-DP250813" {
     position x=2134 y=0
 }
 
+// The same left arm fed by HDMI instead of USB-C reports its own EDID
+// name (seen on kuro 2026-11-28) - same slot.
+output "Invalid Vendor Codename - RTK TriCreate-L T3-HDMI250813" {
+    mode "1920x1080@60.004"
+    scale 1.0
+    transform "normal"
+    position x=2134 y=0
+}
+
 // Middle arm of the 3-monitor kit.
 output "PNP(TCK) TriCreate-M T3-HDMI250813" {
     mode "1920x1080@60.004"
