@@ -1,7 +1,7 @@
 # ../../hosts/kraken/configuration.nix
 #
 # kraken - the home NAS + game-streaming server, rebuilt on krieger's old
-# internals (Crosshair VIII Formula, 5950X, RTX 4060 Ti + T1000) in a
+# internals (Crosshair VIII Formula, 5950X, RTX 4060 Ti; the T1000 was left out) in a
 # Jonsbo N5. Replaces the Unraid karma; see the NAS plan for the phases.
 #
 # Headless: no desktop, no greeter, no autologin - the console is a plain
@@ -192,7 +192,7 @@ in
     wwan.enable                                  = false;
 
     keyboard.layout                              = "pt";                       # console (getty) layout
-    gpuVendor                                    = "nvidia";                   # RTX 4060 Ti (Sunshine/games) + T1000 (Plex/Immich)
+    gpuVendor                                    = "nvidia";                   # RTX 4060 Ti only: Sunshine/games + Plex/Immich (T1000 left out of the N5 build)
     ramGB                                        = 64;                         # SJC5 pair while the NR14 kit is in RMA; 128 after
   };
 
