@@ -39,3 +39,20 @@ output "eDP-1" {
     // automatically.
     position x=0 y=0
 }
+
+// TriCreate triple-monitor kit (the same arms kuro and krugerrand use):
+// always scale 1.0, whichever host it's plugged into (user, 2026-11-28).
+// No positions here - niri places them. Each input reports its own EDID
+// name, so the left arm has two entries (HDMI and USB-C).
+output "Invalid Vendor Codename - RTK TriCreate-L T3-HDMI250813" {
+    scale 1.0
+}
+output "Invalid Vendor Codename - RTK TriCreate-L T3-DP250813" {
+    scale 1.0
+}
+output "PNP(TCK) TriCreate-M T3-HDMI250813" {
+    scale 1.0
+}
+output "PNP(TCK) TriCreate-R T3-HDMI250813" {
+    scale 1.0
+}
