@@ -41,18 +41,24 @@ output "eDP-1" {
 }
 
 // TriCreate triple-monitor kit (the same arms kuro and krugerrand use):
-// always scale 1.0, whichever host it's plugged into (user, 2026-11-28).
+// always scale 1.0 and the standard 1080p60 HDMI timing (60.000, not the
+// panels' own 60.004 - on krugerrand/NVIDIA that left one arm black and
+// one flickering), whichever host it's plugged into (user, 2026-11-28).
 // No positions here - niri places them. Each input reports its own EDID
 // name, so the left arm has two entries (HDMI and USB-C).
 output "Invalid Vendor Codename - RTK TriCreate-L T3-HDMI250813" {
+    mode "1920x1080@60.000"
     scale 1.0
 }
 output "Invalid Vendor Codename - RTK TriCreate-L T3-DP250813" {
+    mode "1920x1080@60.000"
     scale 1.0
 }
 output "PNP(TCK) TriCreate-M T3-HDMI250813" {
+    mode "1920x1080@60.000"
     scale 1.0
 }
 output "PNP(TCK) TriCreate-R T3-HDMI250813" {
+    mode "1920x1080@60.000"
     scale 1.0
 }
