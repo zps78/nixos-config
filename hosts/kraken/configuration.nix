@@ -136,9 +136,49 @@ in
         # the LAN uses this NIC instead (ahead of the Tailscale home-LAN
         # rule at 5200). Internet/tailnet traffic keeps the normal routing.
         routing-rule2                            = "priority 101 to 192.168.1.0/24 uidrange ${steamUid}-${steamUid} table ${streamTable}";
+        # Failover (2026-11-28, after the Aquantia link flapped and kraken lost
+        # its only default route): a backup default route in the MAIN table,
+        # far behind the Aquantia's (metric 100). NM drops the Aquantia's route
+        # when its link goes down, and internet traffic (tunnel, Plex remote,
+        # alerts) leaves here until it's back. LAN services on lanIp still
+        # pause. DNS from here too, at a lower priority than the lan profile.
+        route3                                   = "0.0.0.0/0,${gateway},600";
+        dns                                      = "${gateway};";
+        dns-priority                             = 200;
       };
       ipv6.method                                = "disabled";                 # Sunshine stays IPv4 on this NIC
     };
+  };
+
+  # Link-flap alert for the main NIC: every 5 min, compare the Aquantia's
+  # carrier_changes counter with the last run; any change (or the link
+  # being down) -> one ntfy message. With the failover route above, the
+  # message still gets out while enp4s0 is down. A reboot resets the
+  # counter (handled: no alert, just a new baseline).
+  systemd.services.link-watch-enp4s0 = {
+    description = "Alert when the main NIC (enp4s0) loses its link";
+    serviceConfig = { Type = "oneshot"; StateDirectory = "link-watch"; };
+    path = [ pkgs.coreutils ];
+    script = ''
+      dev=enp4s0; st=/var/lib/link-watch/$dev
+      now=$(cat /sys/class/net/$dev/carrier_changes)
+      up=$(cat /sys/class/net/$dev/carrier 2>/dev/null || echo 0)
+      speed=$(cat /sys/class/net/$dev/speed 2>/dev/null || echo "?")
+      { read -r prev wasdown < "$st"; } 2>/dev/null || { prev=$now; wasdown=0; }
+      down=$([ "$up" = 1 ] && echo 0 || echo 1)
+      echo "$now $down" > "$st"
+      [ "$now" -lt "$prev" ] && exit 0            # counter reset (reboot)
+      delta=$((now - prev))
+      if [ "$delta" -gt 0 ] || { [ "$down" = 1 ] && [ "$wasdown" = 0 ]; }; then
+        state=$([ "$down" = 0 ] && echo "up at ''${speed} Mb/s" || echo "DOWN (internet via the Intel NIC)")
+        printf '%s link changed %s times in the last 5 min, now %s.\nCable/switch port/Aquantia - see journalctl -k | grep atlantic\n' \
+          "$dev" "$delta" "$state" | /run/current-system/sw/bin/ntfy-send "main NIC link flapping" high warning,electric_plug
+      fi
+    '';
+  };
+  systemd.timers.link-watch-enp4s0 = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = { OnBootSec = "5min"; OnUnitActiveSec = "5min"; };
   };
 
   ############################################################
