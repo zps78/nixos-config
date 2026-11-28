@@ -27,6 +27,12 @@
 // niri's requested modes are unaffected by this, it's happening
 // below that layer.
 //
+// Layout (user, 2026-11-28): the three TriCreate arms in a top row (0 /
+// 1920 / 3840), the internal panel below, centred under the middle arm
+// (2560x1600 at scale 1.2 = 2134 logical px wide for niri -> x=1813, y=1080).
+// Working cabling: USB-C video -> left, DP->HDMI -> middle, HDMI -> right;
+// standard 60 Hz timings fixed the 2026-09 / 2026-11 artifacts and flicker.
+//
 // Run `niri msg outputs` (with NIRI_SOCKET set - not exported over a
 // plain ssh session, see systemctl --user show-environment) to see
 // the live connector/name mapping if the dock or cable ever changes.
@@ -35,7 +41,7 @@ output "eDP-1" {
     mode "2560x1600@60.001"
     scale 1.2
     transform "normal"
-    position x=0 y=0
+    position x=1813 y=1080
 }
 
 // Left arm of the 3-monitor kit.
@@ -43,7 +49,7 @@ output "Invalid Vendor Codename - RTK TriCreate-L T3-DP250813" {
     mode "1920x1080@60.000"
     scale 1.0
     transform "normal"
-    position x=2134 y=0
+    position x=0 y=0
 }
 
 // The same left arm fed by HDMI instead of USB-C reports its own EDID
@@ -52,7 +58,7 @@ output "Invalid Vendor Codename - RTK TriCreate-L T3-HDMI250813" {
     mode "1920x1080@60.000"
     scale 1.0
     transform "normal"
-    position x=2134 y=0
+    position x=0 y=0
 }
 
 // Middle arm of the 3-monitor kit.
@@ -64,14 +70,14 @@ output "PNP(RGT) 0x5211 0x00000401" {
     mode "1920x1080@59.994"
     scale 1.0
     transform "normal"
-    position x=4054 y=0
+    position x=1920 y=0
 }
 
 output "PNP(TCK) TriCreate-M T3-HDMI250813" {
     mode "1920x1080@60.000"
     scale 1.0
     transform "normal"
-    position x=4054 y=0
+    position x=1920 y=0
 }
 
 // Right arm of the 3-monitor kit.
@@ -79,5 +85,5 @@ output "PNP(TCK) TriCreate-R T3-HDMI250813" {
     mode "1920x1080@60.000"
     scale 1.0
     transform "normal"
-    position x=5974 y=0
+    position x=3840 y=0
 }
