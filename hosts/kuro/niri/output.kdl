@@ -19,6 +19,12 @@
 // Matching by name survives that reshuffling instead of depending on
 // niri restarting to paper over it.
 //
+// HARD LIMIT: kuro's i915 (Core Ultra 7 164U) exposes only 3 CRTCs
+// (display pipes) - checked with drm_info 2026-11-28. All three TriCreate
+// arms use all three, so the internal panel gets none and niri reports it
+// "not connected" (lid state is irrelevant). It's 3 externals OR the
+// panel + 2 externals - never all four.
+//
 // Internal panel (eDP-1) stays defined below for undocked use, but
 // niri only drives outputs that are actually connected, so this
 // doesn't force it on while docked.
