@@ -68,6 +68,17 @@ output "Invalid Vendor Codename - RTK TriCreate-L T3-HDMI250813" {
 }
 
 // Middle arm of the 3-monitor kit.
+// The middle arm behind the DP->HDMI converter cable: the converter answers
+// with its own generic EDID ("PNP(RGT) 0x5211", claims 24") instead of the
+// panel's, and offers only 59.994 (CVT reduced blanking) or 50 Hz - no 60.000.
+// Whatever arm that cable feeds lands in the middle slot (2026-11-28).
+output "PNP(RGT) 0x5211 0x00000401" {
+    mode "1920x1080@59.994"
+    scale 1.0
+    transform "normal"
+    position x=3840 y=0
+}
+
 output "PNP(TCK) TriCreate-M T3-HDMI250813" {
     mode "1920x1080@60.000"
     scale 1.0
