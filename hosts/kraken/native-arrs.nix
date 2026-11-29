@@ -140,7 +140,7 @@ lib.mkMerge [
           displayname = "Newshosting";
           host = "news.newshosting.com";
           port = 563;
-          connections = 8;
+          connections = 30;                              # was 8 (karma); 2.5G LAN link, 10G line - see how fast it gets
           timeout = 60;
           ssl = true;
           ssl_verify = 2;                                # as before ("allow injection")
