@@ -81,6 +81,12 @@ in
   # they hold the live /srv data. Anything polling SMART must skip drives in
   # standby (smartd -n standby in modules/services/alerts.nix, scrutiny's
   # metrics_smart_args) or it wakes them again.
+  # The Exos only honour -S with their EPC feature set ON (-S then lands in
+  # EPC's Standby Z timer). 4 of the 6 (firmware SN03) had EPC switched off
+  # and never slept; re-enabled 2026-11-29 with
+  #   openSeaChest_PowerControl -d /dev/sdX --EPCfeature enable
+  # (stored in the drive). Check: --showEPCSettings -> Standby Z *18000.
+  # A replacement Exos may need the same.
   services.udev.extraRules = ''
     ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="sd[a-z]*", ENV{DEVTYPE}=="disk", ENV{ID_MODEL}=="ST16000NM001G*|WDC_WD20EFRX*", RUN+="${pkgs.hdparm}/bin/hdparm -S 241 /dev/%k"
   '';
