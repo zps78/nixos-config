@@ -47,7 +47,12 @@ let
   bridgeApps = [ "tautulli" "kometa" "seerr" "calibre-web-automated" "libreseerr"
                  "threadfin" "epg" "fr24feed" "home-proxy" "audiobookshelf" ];
 
-  containerNames = [ "plex" "plex-auto-languages" ] ++ lib.attrNames vpnPorts ++ bridgeApps;
+  # VPN apps now native NixOS services (hosts/kraken/native-arrs.nix) - they
+  # keep their port mapping and Homepage tile here, but no container
+  nativeVpnApps = [ "radarr" "lidarr" ];
+  vpnContainers = lib.subtractLists nativeVpnApps (lib.attrNames vpnPorts);
+
+  containerNames = [ "plex" "plex-auto-languages" ] ++ vpnContainers ++ bridgeApps;
 
   # karma's squid (home-IP proxy for Byparr/1337x), with the VPN namespace
   # (Byparr's new origin) instead of Docker's bridge as the allowed source
@@ -409,18 +414,7 @@ in
       volumes = [ "${appdata}/sonarr:/config" "${media}/torrents/complete:/downloads"
                   "${media}/media/tvshows:/tvshows" "/mnt/scratch/usenet:/data/usenet" "/mnt/scratch:/scratch" ];
     };
-    radarr = inVpn {
-      image = "lscr.io/linuxserver/radarr@sha256:044788f5508b7f67a3e0368cdd142c77c4d4cd5aec2efaba53e1a68b6b6231e7";
-      environment = lsio;
-      volumes = [ "${appdata}/radarr:/config" "${media}/torrents/complete:/downloads"
-                  "${media}/media/movies:/movies" "/mnt/scratch/usenet:/data/usenet" "/mnt/scratch:/scratch" ];
-    };
-    lidarr = inVpn {
-      image = "lscr.io/linuxserver/lidarr@sha256:c4285344c994b34e1ae7db8d57c1702dcfe88b8e10c98a0cdf0f74aba8b58b9c";
-      environment = lsio;
-      volumes = [ "${appdata}/lidarr:/config" "${media}/torrents/complete:/downloads"
-                  "${media}/media/music:/music" "/mnt/scratch/usenet:/data/usenet" "/mnt/scratch:/scratch" ];
-    };
+    # radarr, lidarr: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
     bazarr = inVpn {
       image = "lscr.io/linuxserver/bazarr@sha256:b3db4247d3afa0c68bc5aa311bedd67b1caf4b3eabc3a85577682970435d5013";
       environment = lsio;
@@ -522,7 +516,7 @@ in
       podman-fr24feed.restartTriggers = [ (builtins.hashFile "sha256" config.age.secrets.fr24feed.file) ];
       podman-plex-auto-languages.after = [ "podman-plex.service" ]; }
     # the VPN ones: only with the namespace up
-    (lib.genAttrs (map (n: "podman-${n}") (lib.attrNames vpnPorts)) (_: {
+    (lib.genAttrs (map (n: "podman-${n}") vpnContainers) (_: {
       after = [ "airvpn.service" ];
       requires = [ "airvpn.service" ];
     }))
