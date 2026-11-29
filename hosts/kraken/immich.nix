@@ -16,7 +16,7 @@
 # restored = false: database + redis + machine learning are set up, but the
 # server does not start - so no empty Immich is reachable before the dump is
 # in. After the restore, flip it to true.
-{ config, lib, ... }:
+{ config, lib, pkgs, ... }:
 
 let
   restored = true;    # 2026-11-29: dump from karma 11-26 02:00 restored (43004 assets)
@@ -55,6 +55,7 @@ in
 
   systemd.services.immich-server = {
     unitConfig.RequiresMountsFor = [ "/srv/photos" ];
+    path = [ pkgs.restic ];                         # Immich 3.x Backups (FUTO "Yucca") - the official image ships it, nixpkgs not
     wantedBy = lib.mkIf (!restored) (lib.mkForce [ ]);
   };
 
