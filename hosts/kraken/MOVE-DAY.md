@@ -139,7 +139,7 @@ undecided; can come out if SATA ports run short), krieger's T500 1TB 2409474EC4D
 - [ ] Office VM (copied 2026-11-26, checksums match): kraken ~/office-vm = vdisk1.img
       (100G sparse, 19G used), Office.xml, NVRAM (UEFI vars). Set up with libvirt
       (myServices.libvirt), adapt OVMF paths/emulator/bridge; Windows may want reactivation
-- [ ] port karma's User Scripts as systemd timers (keys in agenix): limited-backlog-search
+- [x] port karma's User Scripts as systemd timers (2026-11-29, hosts/kraken/arr-scripts.nix; keys read from config.xml, no agenix): limited-backlog-search
       (every minute, alternating one Radarr/Sonarr missing-item search; karma used ports
       1070/1060 -> kraken 7878/8989) and fix-empty-year-folders (every 20 min, Sonarr "()"
       folders). vm.max_map_count was for Seafile - drop. (Their Radarr/Sonarr API keys
