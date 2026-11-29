@@ -33,6 +33,7 @@ in
     ./array.nix                    # scratch SSD, SnapRAID parity, media scrubs
     ./arr-scripts.nix              # karma's User Scripts: backlog search, Sonarr "()" folders
     ./native-arrs.nix              # Radarr, Lidarr, Plex, Audiobookshelf as NixOS services (were containers)
+    ./immich.nix                   # Immich (native, 2026-11-29): photos on vault/photos
     ./hdd-wake-watch.nix           # TEMPORARY diagnostic: what wakes the HDDs (2026-11-29)
     ../../modules/desktop          # options only here: myDesktop.stack = "none"
     ../../modules/apps-system
