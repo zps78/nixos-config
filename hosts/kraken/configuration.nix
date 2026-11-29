@@ -633,6 +633,11 @@ in
               description = "FileBrowser Quantum - files, uploads, share links (files.jpc.onl)";
               siteMonitor = "http://127.0.0.1:8095/api/health";
           }; }
+          { Immich = {
+              href = "http://${lanIp}:2283"; icon = "immich.png";
+              description = "Photos + videos, phone backup (hosts/kraken/immich.nix)";
+              siteMonitor = "http://127.0.0.1:2283/api/server/ping";
+          }; }
           { Paperless = {
               href = "http://${lanIp}:28981"; icon = "paperless-ngx.png";
               description = "Document archive - the scanner drops into it (SMB)";
