@@ -121,7 +121,7 @@ undecided; can come out if SATA ports run short), krieger's T500 1TB 2409474EC4D
 - [x] web UIs now on kraken: qBittorrent :8181, SABnzbd :8080, Sonarr :8989,
       Radarr :7878, Lidarr :8686, Prowlarr :9696, Bazarr :6767, LazyLibrarian :5299,
       ytdl :17442, Plex :32400
-- [ ] Plex → Settings → Live TV & DVR: tuner (Threadfin) to 192.168.1.10:8050
+- [x] Plex → Settings → Live TV & DVR: tuner (Threadfin) to 192.168.1.10:8050 (2026-11-29, POST /media/grabbers/devices?uri=...; 15/26 mapped channels play - RTP 1 now DRM-only)
 - [ ] fr24feed: the RTL-SDR stick (+ antenna; ADS-B receiver for the FR24 feed
       T-LPPR184, not TV - IPTV is Threadfin/EPG) moved to kraken, `ls -l /dev/rtl_sdr`;
       status :8754 (feed_status connected, aircraft tracked)
