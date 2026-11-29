@@ -32,6 +32,7 @@ in
     ./karma-services.nix           # TEMPORARY: karma's Plex + download group 1:1 (move day)
     ./array.nix                    # scratch SSD, SnapRAID parity, media scrubs
     ./arr-scripts.nix              # karma's User Scripts: backlog search, Sonarr "()" folders
+    ./hdd-wake-watch.nix           # TEMPORARY diagnostic: what wakes the HDDs (2026-11-29)
     ../../modules/desktop          # options only here: myDesktop.stack = "none"
     ../../modules/apps-system
     ../../modules/hardware
