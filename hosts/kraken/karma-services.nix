@@ -44,8 +44,8 @@ let
   # the rest of karma's apps, on Podman's default network, published on
   # the same host ports as on karma (so their mutual references only change
   # .5 -> .10, see karmaFixup)
-  bridgeApps = [ "kometa" "seerr" "calibre-web-automated" "libreseerr"
-                 "threadfin" "epg" "fr24feed" "home-proxy" ];   # audiobookshelf: native (native-arrs.nix)
+  bridgeApps = [ "kometa" "calibre-web-automated" "libreseerr"
+                 "threadfin" "epg" "fr24feed" ];   # audiobookshelf, seerr, squid: native
 
   # VPN apps now native NixOS services (hosts/kraken/native-arrs.nix) - they
   # keep their port mapping and Homepage tile here, but no container
@@ -58,8 +58,12 @@ let
                   ++ vpnContainers ++ bridgeApps;
 
   # karma's squid (home-IP proxy for Byparr/1337x), with the VPN namespace
-  # (Byparr's new origin) instead of Docker's bridge as the allowed source
-  squidConf = pkgs.writeText "squid.conf" ''
+  # (Byparr's new origin) instead of Docker's bridge as the allowed source.
+  # Native NixOS squid since 2026-11-29 (was the ubuntu/squid container);
+  # no cache, so the version jump didn't matter.
+  squidConfText = ''
+    pid_filename /run/squid.pid
+    cache_effective_user squid
     http_port 192.168.15.5:3128
     acl vpn_ns        src 192.168.15.0/24
     acl safe_ports    port 80 443
@@ -175,7 +179,7 @@ in
     '';
   };
   networking.firewall.interfaces.enp4s0 = lib.mkIf arrayInstalled {
-    allowedTCPPorts = [ 2049 32400 8030 ];     # NFSv4; Plex (host network - on karma Docker opened it); Tautulli (native)
+    allowedTCPPorts = [ 2049 32400 8030 5055 ];   # NFSv4; Plex (host network - on karma Docker opened it); Tautulli, Seerr (native)
     allowedUDPPorts = [ 32410 32412 32413 32414 ];   # Plex GDM: LAN clients find the server by themselves
   };                                           # (tailscale0 is trusted anyway)
   # The apps on Podman's network (Tautulli, Seerr, Kometa) reach Plex at
@@ -250,6 +254,10 @@ in
   # else on the host or LAN (2026-11-27). The port is open on the bridge only.
   vpnNamespaces.airvpn.allowedEgress = [ "192.168.15.5" ];
   networking.firewall.interfaces.airvpn-br.allowedTCPPorts = [ 3128 ];
+  services.squid = {
+    enable = true;
+    configText = squidConfText;
+  };
 
   # LAN access to the namespace's web UIs
   vpnNamespaces.airvpn.portMappings = lib.mapAttrsToList (_: p: { from = p; to = p; protocol = "tcp"; }) vpnPorts;
@@ -285,13 +293,7 @@ in
       # (its Plex token is in its own config.yml, copied with the appdata)
       volumes = [ "${appdata}/kometa:/config" ];
     };
-    seerr = {
-      image = "ghcr.io/seerr-team/seerr@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2";
-      autoStart = arrayInstalled;
-      environment = { TZ = config.time.timeZone; };
-      volumes = [ "${appdata}/seerr:/app/config" ];
-      ports = [ "5055:5055" ];                                          # tunnel route seerr.* -> localhost:5055 later
-    };
+    # seerr: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
     calibre-web-automated = {
       image = "docker.io/crocodilestick/calibre-web-automated@sha256:5e00373854247750cc3e4479b492ae09293ff5e06ed10177f226634d97888679";
       autoStart = arrayInstalled;
@@ -342,17 +344,7 @@ in
       ports = [ "11010:8080" "8754:8754" ];
       extraOptions = [ "--device=/dev/rtl_sdr" ];                       # the RTL-SDR stick (udev symlink above)
     };
-    home-proxy = {
-      image = "docker.io/ubuntu/squid@sha256:6a097f68bae708cedbabd6188d68c7e2e7a38cedd05a176e1cc0ba29e3bbe029";
-      autoStart = arrayInstalled;
-      environment = { TZ = config.time.timeZone; };
-      volumes = [ "${squidConf}:/etc/squid/squid.conf:ro" ];
-      # host network, listening only on the VPN bridge's host side - not
-      # reachable from the LAN. The namespace may connect to it thanks to
-      # allowedEgress (namespace settings above; its kill switch drops every other new
-      # connection that doesn't go through the tunnel).
-      extraOptions = [ "--network=host" "--tmpfs=/var/log/squid" "--tmpfs=/var/spool/squid" ];
-    };
+    # home-proxy (squid): native since 2026-11-29 (services.squid above)
 
     # sabnzbd: native once secrets/sabnzbd-secrets.age exists (native-arrs.nix)
   } // lib.optionalAttrs (!sabnzbdNative) {
@@ -469,6 +461,8 @@ in
   };
 
   systemd.services = lib.mkMerge [
+    # squid binds the bridge's host address, which only exists with the namespace up
+    { squid = { after = [ "airvpn.service" ]; requires = [ "airvpn.service" ]; wantedBy = [ "airvpn.service" ]; }; }
     # every container: never start on a missing appdata / array mount
     (lib.genAttrs (map (n: "podman-${n}") containerNames) (_: {
       unitConfig.RequiresMountsFor = [ appdata ] ++ lib.optionals arrayInstalled [ media "/mnt/scratch" ];

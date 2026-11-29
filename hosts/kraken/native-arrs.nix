@@ -15,7 +15,7 @@
 #     the Homepage tiles via karma-services.nix's vpnPorts mapping
 # Rollback: drop the app from nativeVpnApps in karma-services.nix and put
 # its container back (git history) - the data folder is the same.
-{ lib, ... }:
+{ lib, pkgs, ... }:
 
 let
   appdata = "/srv/appdata/karma";
@@ -60,6 +60,41 @@ lib.mkMerge [
   (lib.recursiveUpdate (app "bazarr" "${media}/media:/data/media") {
     systemd.services.bazarr.serviceConfig.BindPaths = lib.mkForce [ "${media}/media:/data/media" "${appdata}/bazarr:/config" ];
   })
+
+  # ── Seerr (2026-11-29, 3.5.2 = container). localhost:5055 for the tunnel's
+  # seerr.jpc.onl (behind Access) + LAN as before (firewall in
+  # karma-services.nix). The module wants DynamicUser + /var/lib/seerr; kept
+  # in the container's folder instead, as media (ownership fixed once, it
+  # was the container's uid 1000). Sonarr/Radarr: the container reached
+  # them at 192.168.1.10, which doesn't work from the host itself for the
+  # VPN namespace's port mappings - so the namespace address 192.168.15.1,
+  # rewritten at every start (karma-fixup would write .10 again).
+  {
+    services.seerr = {
+      enable = true;
+      port = 5055;
+      configDir = "${appdata}/seerr";
+    };
+    systemd.services.seerr = {
+      after = [ "airvpn.service" "plex.service" ];
+      unitConfig.RequiresMountsFor = [ appdata ];
+      serviceConfig = {
+        DynamicUser = lib.mkForce false;
+        User = "media";
+        Group = "users";
+        ReadWritePaths = [ "${appdata}/seerr" ];
+        ExecStartPre = [
+          "+${pkgs.coreutils}/bin/chown -R media:users ${appdata}/seerr"
+          (toString (pkgs.writeShellScript "seerr-arr-addresses" ''
+            f=${appdata}/seerr/settings.json
+            t=$(${pkgs.coreutils}/bin/mktemp)
+            ${pkgs.jq}/bin/jq '(.sonarr[], .radarr[]) |= (if .hostname == "192.168.1.10" then .hostname = "192.168.15.1" else . end)' "$f" > "$t" && cat "$t" > "$f"
+            rm -f "$t"
+          ''))
+        ];
+      };
+    };
+  }
 
   # ── Tautulli (2026-11-29, 2.19.1 = container). Host network now: port
   # 8030 directly (the container mapped 8030 -> 8181), firewall in
