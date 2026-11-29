@@ -45,14 +45,15 @@ let
   # the same host ports as on karma (so their mutual references only change
   # .5 -> .10, see karmaFixup)
   bridgeApps = [ "tautulli" "kometa" "seerr" "calibre-web-automated" "libreseerr"
-                 "threadfin" "epg" "fr24feed" "home-proxy" "audiobookshelf" ];
+                 "threadfin" "epg" "fr24feed" "home-proxy" ];   # audiobookshelf: native (native-arrs.nix)
 
   # VPN apps now native NixOS services (hosts/kraken/native-arrs.nix) - they
   # keep their port mapping and Homepage tile here, but no container
   nativeVpnApps = [ "radarr" "lidarr" ];
   vpnContainers = lib.subtractLists nativeVpnApps (lib.attrNames vpnPorts);
 
-  containerNames = [ "plex" "plex-auto-languages" ] ++ vpnContainers ++ bridgeApps;
+  containerNames = [ "plex-auto-languages" ]   # plex: native (native-arrs.nix)
+                  ++ vpnContainers ++ bridgeApps;
 
   # karma's squid (home-IP proxy for Byparr/1337x), with the VPN namespace
   # (Byparr's new origin) instead of Docker's bridge as the allowed source
@@ -253,28 +254,7 @@ in
 
   # ── containers ──────────────────────────────────────────────────────
   virtualisation.oci-containers.containers = {
-    plex = {
-      image = "lscr.io/linuxserver/plex@sha256:31e4c2de666cd130bc389133b6c63af08912559d992370e52822f8f229185aef";
-      autoStart = arrayInstalled;
-      environment = lsio // {
-        VERSION = "docker";
-        # CDI mounts the NVIDIA libraries under their Nix path and registers
-        # them in the container's ld cache - Plex's transcoder has its own
-        # loader that ignores that cache ("Cannot load libcuda.so.1", CPU
-        # transcoding, 2026-11-27). Point it at the driver's lib dir.
-        LD_LIBRARY_PATH = "${config.hardware.nvidia.package}/lib";
-      };
-      volumes = [
-        "${appdata}/plex:/config"
-        "${media}/media/movies:/movies"
-        "${media}/media/tvshows:/tvshows"
-        "${media}/media/music:/music"
-        "${media}/media/chess:/chess"
-        "${media}/media/trading:/trading"
-        "${media}/media/volleyball:/volleyball"
-      ];
-      extraOptions = [ "--network=host" "--device=nvidia.com/gpu=all" "--tmpfs=/transcode:size=16g" ];
-    };
+    # plex: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
 
     # sets each show's audio/subtitle language from what you watch; no
     # config file - all env, the Plex token from agenix
@@ -324,20 +304,7 @@ in
                   "${media}/media/books-ingest:/cwa-book-ingest" ];
       ports = [ "12020:8083" ];
     };
-    # Audiobookshelf, 1:1 from karma (same version and paths, the database
-    # is unchanged). Like karma: no LAN port - only the tunnel reaches it
-    # (audiobooks.jpc.onl -> localhost:13378), behind Cloudflare Access,
-    # login by password or OIDC (Access SaaS app). Runs as root like on
-    # karma (absdatabase.sqlite is root-owned).
-    audiobookshelf = {
-      image = "ghcr.io/advplyr/audiobookshelf@sha256:60064c23f32fd9099fd39e82c5132c51701d1221135bbca04cd099b589e1edc3";   # 2.38.0
-      autoStart = arrayInstalled;
-      environment = { TZ = config.time.timeZone; };
-      volumes = [ "${appdata}/audiobookshelf:/config" "${appdata}/audiobookshelf/metadata:/metadata"
-                  "${media}/media/audiobooks:/audiobooks" "${media}/media/podcasts:/podcasts"
-                  "${media}/media/blinkist:/blinkist" ];
-      ports = [ "127.0.0.1:13378:80" ];
-    };
+    # audiobookshelf: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
     libreseerr = {
       image = "ghcr.io/zamnzim/libreseerr@sha256:820134e44279c964ddf54090ab45b444a28e7f562256baaadf20fffaf36911f3";
       autoStart = arrayInstalled;
@@ -514,7 +481,7 @@ in
     # new token -> restart
     { podman-plex-auto-languages.restartTriggers = [ (builtins.hashFile "sha256" config.age.secrets.plex-auto-languages.file) ];
       podman-fr24feed.restartTriggers = [ (builtins.hashFile "sha256" config.age.secrets.fr24feed.file) ];
-      podman-plex-auto-languages.after = [ "podman-plex.service" ]; }
+      podman-plex-auto-languages.after = [ "plex.service" ]; }
     # the VPN ones: only with the namespace up
     (lib.genAttrs (map (n: "podman-${n}") vpnContainers) (_: {
       after = [ "airvpn.service" ];
