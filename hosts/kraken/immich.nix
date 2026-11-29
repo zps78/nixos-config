@@ -19,7 +19,7 @@
 { config, lib, ... }:
 
 let
-  restored = false;
+  restored = true;    # 2026-11-29: dump from karma 11-26 02:00 restored (43004 assets)
 in
 {
   services.immich = {
