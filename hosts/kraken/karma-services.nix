@@ -80,8 +80,8 @@ let
     via off
     forwarded_for delete
     access_log none
-    cache_log stdio:/dev/stderr
-    coredump_dir /var/spool/squid
+    cache_log /var/log/squid/cache.log          # /dev/stderr is the journal socket under systemd - squid can't open it
+    coredump_dir none
   '';
 
   # Move day, AFTER the final karma-copy and BEFORE flipping arrayInstalled:
