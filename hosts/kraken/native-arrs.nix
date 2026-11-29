@@ -84,8 +84,11 @@ lib.mkMerge [
 
   # ── SABnzbd (5.1.3 = container), settings in Nix: only what differs from
   # a fresh 5.1.3 config (diffed 2026-11-29), the rest are SABnzbd's
-  # defaults. The web UI's settings are read-only now (the module writes
-  # /var/lib/sabnzbd/sabnzbd.ini at every start) - change them here.
+  # defaults. allowConfigWrite: SABnzbd keeps writing small things to its ini
+  # while running (a read-only one gave "Cannot write to INI file" errors in
+  # the log and web UI, 2026-11-29), so the ini stays writable - but at every
+  # start these settings + the secret are merged on top again, so whatever is
+  # set here always wins; web-UI changes only persist for keys not set here.
   # Secrets (api_key, nzb_key, the server login) come from
   # secrets/sabnzbd-secrets.age, an ini fragment merged on top. Queue and
   # history (admin/) and logs stay in the container's data folder.
@@ -103,6 +106,7 @@ lib.mkMerge [
       user = "media";
       group = "users";
       configFile = null;
+      allowConfigWrite = true;
       secretFiles = [ "/run/agenix/sabnzbd-secrets" ];
       settings = {
         misc = {
