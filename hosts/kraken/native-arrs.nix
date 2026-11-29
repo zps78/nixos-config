@@ -148,6 +148,25 @@ lib.mkMerge [
           expire_date = "";                              # module default null would be written as "None"
           # username + password: secrets/sabnzbd-secrets.age
         };
+        # Backup server (free with the Newshosting renewal, 2026-11-29): its own
+        # backbone, not Omicron like Newshosting/Easynews, so articles taken
+        # down there are often still here. Priority 1 = only for what
+        # Newshosting is missing; optional = a Tweaknews outage never stalls a
+        # download. Account allows 60 connections, unlimited; 20 is plenty here.
+        servers."newshosting.tweaknews.eu" = {
+          name = "newshosting.tweaknews.eu";
+          displayname = "Tweaknews (backup)";
+          host = "newshosting.tweaknews.eu";
+          port = 563;
+          connections = 20;
+          timeout = 60;
+          ssl = true;
+          priority = 1;
+          optional = true;
+          pipelining_requests = 2;
+          expire_date = "";
+          # username + password: secrets/sabnzbd-secrets.age
+        };
         categories = let
           cat = name: order: extra: { inherit name order; pp = ""; script = "Default"; dir = ""; newzbin = ""; priority = -100; } // extra;
         in {
