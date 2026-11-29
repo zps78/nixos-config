@@ -44,12 +44,14 @@ let
   # the rest of karma's apps, on Podman's default network, published on
   # the same host ports as on karma (so their mutual references only change
   # .5 -> .10, see karmaFixup)
-  bridgeApps = [ "tautulli" "kometa" "seerr" "calibre-web-automated" "libreseerr"
+  bridgeApps = [ "kometa" "seerr" "calibre-web-automated" "libreseerr"
                  "threadfin" "epg" "fr24feed" "home-proxy" ];   # audiobookshelf: native (native-arrs.nix)
 
   # VPN apps now native NixOS services (hosts/kraken/native-arrs.nix) - they
   # keep their port mapping and Homepage tile here, but no container
-  nativeVpnApps = [ "radarr" "lidarr" ];
+  # SABnzbd only once its agenix secret exists (native-arrs.nix, same check)
+  sabnzbdNative = builtins.pathExists ../../secrets/sabnzbd-secrets.age;
+  nativeVpnApps = [ "radarr" "lidarr" "bazarr" ] ++ lib.optional sabnzbdNative "sabnzbd";
   vpnContainers = lib.subtractLists nativeVpnApps (lib.attrNames vpnPorts);
 
   containerNames = [ "plex-auto-languages" ]   # plex: native (native-arrs.nix)
@@ -173,13 +175,13 @@ in
     '';
   };
   networking.firewall.interfaces.enp4s0 = lib.mkIf arrayInstalled {
-    allowedTCPPorts = [ 2049 32400 ];          # NFSv4; Plex (host network - on karma Docker opened it)
+    allowedTCPPorts = [ 2049 32400 8030 ];     # NFSv4; Plex (host network - on karma Docker opened it); Tautulli (native)
     allowedUDPPorts = [ 32410 32412 32413 32414 ];   # Plex GDM: LAN clients find the server by themselves
   };                                           # (tailscale0 is trusted anyway)
   # The apps on Podman's network (Tautulli, Seerr, Kometa) reach Plex at
   # 192.168.1.10:32400, but their traffic arrives over podman0, not enp4s0 -
   # without this it timed out (2026-11-27). Plex only, nothing else.
-  networking.firewall.interfaces."podman*".allowedTCPPorts = lib.mkIf arrayInstalled [ 32400 ];
+  networking.firewall.interfaces."podman*".allowedTCPPorts = lib.mkIf arrayInstalled [ 32400 8030 ];   # + Tautulli for Kometa
 
   # ── qBittorrent (native, already in the namespace): karma's port + paths
   myServices.vpnTorrent.webuiPort = 8181;                # the arrs expect localhost:8181
@@ -275,13 +277,7 @@ in
     };
 
     # ── the rest, on Podman's default network (same host ports as karma) ──
-    tautulli = {
-      image = "lscr.io/linuxserver/tautulli@sha256:5e8f80cc18f03c606a3567c8a9b37d80812ed8017d2e2f8ff2e2a91b54a3aef1";
-      autoStart = arrayInstalled;
-      environment = lsio;
-      volumes = [ "${appdata}/tautulli:/config" ];
-      ports = [ "8030:8181" ];
-    };
+    # tautulli: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
     kometa = {
       image = "docker.io/kometateam/kometa@sha256:4e45d12ca8cb21b5a47a25917542dbb305fc0c76a366bc692ae9490da35d168d";
       autoStart = arrayInstalled;
@@ -358,11 +354,14 @@ in
       extraOptions = [ "--network=host" "--tmpfs=/var/log/squid" "--tmpfs=/var/spool/squid" ];
     };
 
+    # sabnzbd: native once secrets/sabnzbd-secrets.age exists (native-arrs.nix)
+  } // lib.optionalAttrs (!sabnzbdNative) {
     sabnzbd = inVpn {
       image = "lscr.io/linuxserver/sabnzbd@sha256:d225bbab93f54784c115a3b1d89711e469b1969c9f32aa6ebb11fb03b5804431";
       environment = lsio;
       volumes = [ "${appdata}/sabnzbd:/config" "/mnt/scratch/usenet:/data/usenet" ];   # usenet on the scratch SSD
     };
+  } // {
     prowlarr = inVpn {
       image = "lscr.io/linuxserver/prowlarr@sha256:2806c9b763810589c42157730d547c293639e55c7610e9f5069314854639ec48";
       environment = lsio;
@@ -382,11 +381,7 @@ in
                   "${media}/media/tvshows:/tvshows" "/mnt/scratch/usenet:/data/usenet" "/mnt/scratch:/scratch" ];
     };
     # radarr, lidarr: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
-    bazarr = inVpn {
-      image = "lscr.io/linuxserver/bazarr@sha256:b3db4247d3afa0c68bc5aa311bedd67b1caf4b3eabc3a85577682970435d5013";
-      environment = lsio;
-      volumes = [ "${appdata}/bazarr:/config" "${media}/media:/data/media" ];
-    };
+    # bazarr: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
     lazylibrarian = inVpn {
       image = "lscr.io/linuxserver/lazylibrarian@sha256:aae834d6f933cd6339b19f23c42f7d154b8eff8bd5b31f6705e5e605f0bd0170";
       environment = lsio;

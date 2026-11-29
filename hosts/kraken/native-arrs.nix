@@ -45,10 +45,130 @@ let
       serviceConfig.BindPaths = common ++ [ library ];
     };
   };
+  sabnzbdSecret = ../../secrets/sabnzbd-secrets.age;
+  sabnzbdNative = builtins.pathExists sabnzbdSecret;   # same check in karma-services.nix
 in
 lib.mkMerge [
   (app "radarr" "${media}/media/movies:/movies")
   (app "lidarr" "${media}/media/music:/music")
+
+  # ── Bazarr (2026-11-29, 1.6.2 = container). VPN namespace like the arrs
+  # (talks to Sonarr/Radarr on localhost); its path mappings translate
+  # /tvshows, /movies -> /data/media/..., so /data/media is bound 1:1, and
+  # /config for its backup folder setting. Its module emits a few settings
+  # as env vars (port 6767, no self-update, no analytics) - same as before.
+  (lib.recursiveUpdate (app "bazarr" "${media}/media:/data/media") {
+    systemd.services.bazarr.serviceConfig.BindPaths = lib.mkForce [ "${media}/media:/data/media" "${appdata}/bazarr:/config" ];
+  })
+
+  # ── Tautulli (2026-11-29, 2.19.1 = container). Host network now: port
+  # 8030 directly (the container mapped 8030 -> 8181), firewall in
+  # karma-services.nix (LAN + Podman's network for Kometa). config.ini
+  # holds /config/... paths (logs, backups, cache) -> /config bound.
+  {
+    services.tautulli = {
+      enable = true;
+      user = "media";
+      group = "users";
+      dataDir = "${appdata}/tautulli";
+      configFile = "${appdata}/tautulli/config.ini";
+      port = 8030;
+      openFirewall = false;
+    };
+    systemd.services.tautulli = {
+      after = [ "plex.service" ];
+      unitConfig.RequiresMountsFor = [ appdata ];
+      serviceConfig.BindPaths = [ "${appdata}/tautulli:/config" ];
+    };
+  }
+
+  # ── SABnzbd (5.1.3 = container), settings in Nix: only what differs from
+  # a fresh 5.1.3 config (diffed 2026-11-29), the rest are SABnzbd's
+  # defaults. The web UI's settings are read-only now (the module writes
+  # /var/lib/sabnzbd/sabnzbd.ini at every start) - change them here.
+  # Secrets (api_key, nzb_key, the server login) come from
+  # secrets/sabnzbd-secrets.age, an ini fragment merged on top. Queue and
+  # history (admin/) and logs stay in the container's data folder.
+  # VPN namespace + /data/usenet as before; switches over (and the container
+  # goes) as soon as that secret exists in the repo.
+  (lib.mkIf sabnzbdNative {
+    age.secrets.sabnzbd-secrets = {
+      file = sabnzbdSecret;
+      owner = "media";
+      group = "users";
+      mode = "0400";
+    };
+    services.sabnzbd = {
+      enable = true;
+      user = "media";
+      group = "users";
+      configFile = null;
+      secretFiles = [ "/run/agenix/sabnzbd-secrets" ];
+      settings = {
+        misc = {
+          host = "::";                                   # inside the namespace; the port mapping reaches it
+          config_conversion_version = 5;                 # as now - 4 (module default) would re-run a conversion on a read-only config
+          cache_limit = "1G";                            # module defaults differ from the old values
+          bandwidth_perc = 100;
+          port = 8080;
+          url_base = "/sabnzbd";                         # the arrs use localhost:8080/sabnzbd
+          host_whitelist = [ "kraken" "localhost" ];
+          local_ranges = [ "192.168.1.0/24" "100.64.0.0/10" "172.16.0.0/12" "192.168.15.0/24" ];
+          verify_xff_header = false;
+          admin_dir = "${appdata}/sabnzbd/admin";        # queue + history
+          log_dir = "${appdata}/sabnzbd/logs";
+          download_dir = "/data/usenet/incomplete";
+          complete_dir = "/data/usenet/complete";
+          download_free = "";
+          direct_unpack = true;
+          direct_unpack_tested = true;
+          enable_multipar = true;
+          disable_par2cmdline = false;
+          backup_for_duplicates = true;
+          empty_postproc = false;
+          history_retention_number = 1;
+          refresh_rate = 1;
+          notified_new_skin = 2;
+          interface_settings = ''{"dateFormat":"fromNow","extraQueueColumns":[],"extraHistoryColumns":[],"displayCompact":false,"displayFullWidth":false,"displayTabbed":true,"confirmDeleteQueue":true,"confirmDeleteHistory":true,"keyboardShortcuts":true}'';
+        };
+        servers."news.newshosting.com" = {
+          name = "news.newshosting.com";
+          displayname = "Newshosting";
+          host = "news.newshosting.com";
+          port = 563;
+          connections = 8;
+          timeout = 60;
+          ssl = true;
+          ssl_verify = 2;                                # as before ("allow injection")
+          pipelining_requests = 2;
+          expire_date = "";                              # module default null would be written as "None"
+          # username + password: secrets/sabnzbd-secrets.age
+        };
+        categories = let
+          cat = name: order: extra: { inherit name order; pp = ""; script = "Default"; dir = ""; newzbin = ""; priority = -100; } // extra;
+        in {
+          "*" = cat "*" 0 { pp = 3; script = "None"; priority = 0; };
+          movies = cat "movies" 1 { };
+          tv = cat "tv" 2 { };
+          audio = cat "audio" 3 { };
+          software = cat "software" 4 { };
+          sonarr = cat "sonarr" 0 { };
+          radarr = cat "radarr" 0 { };
+          lidarr = cat "lidarr" 0 { };
+          lazylibrarian = cat "lazylibrarian" 0 { };
+        };
+      };
+    };
+    systemd.services.sabnzbd = {
+      vpnConfinement = { enable = true; vpnNamespace = "airvpn"; };
+      after = [ "airvpn.service" ];
+      requires = [ "airvpn.service" ];
+      wantedBy = [ "airvpn.service" ];
+      restartTriggers = [ (builtins.hashFile "sha256" sabnzbdSecret) ];
+      unitConfig.RequiresMountsFor = [ appdata "/mnt/scratch" ];
+      serviceConfig.BindPaths = [ "/mnt/scratch/usenet:/data/usenet" ];
+    };
+  })
 
   # ── Plex (2026-11-29, nixpkgs = the container's 1.43.5.11079). Host network
   # as before (firewall ports stay in karma-services.nix). Same server

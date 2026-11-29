@@ -62,6 +62,7 @@ in
   # out of the public repo. Read it with:
   #   nix run github:ryantm/agenix -- -d ntfy-topic.age -i ~/.ssh/id_ed25519
   "ntfy-topic.age".publicKeys = [ zp-personal kraken-host ];
+  "sabnzbd-secrets.age".publicKeys = [ zp-personal kraken-host ];   # ini fragment: misc.api_key/nzb_key, servers.<name>.username/password
 
   # kraken's own AirVPN device: its WireGuard config (wg-quick format, from
   # the AirVPN config generator) for modules/services/vpn-torrent.nix.
