@@ -152,13 +152,13 @@ lib.mkMerge [
         # backbone, not Omicron like Newshosting/Easynews, so articles taken
         # down there are often still here. Priority 1 = only for what
         # Newshosting is missing; optional = a Tweaknews outage never stalls a
-        # download. Account allows 60 connections, unlimited; 20 is plenty here.
+        # download. Account allows 60 connections, unlimited.
         servers."newshosting.tweaknews.eu" = {
           name = "newshosting.tweaknews.eu";
           displayname = "Tweaknews (backup)";
           host = "newshosting.tweaknews.eu";
           port = 563;
-          connections = 20;
+          connections = 30;                              # same as Newshosting: a taken-down release comes almost entirely from here
           timeout = 60;
           ssl = true;
           priority = 1;
