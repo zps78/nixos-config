@@ -470,6 +470,8 @@ in
     listenAddresses                              = [ lanIp tailIp ];
     interfaces                                   = [ "enp4s0" ];
     routerAddress                                = gateway;
+    # web UI login (2026-11-30): only once the secret exists, so nothing locks out
+    webUsersFile                                 = let f = ../../secrets/adguard-users.age; in if builtins.pathExists f then f else null;
   };
 
   # Push alerts to the phone (ntfy.sh, random topic in agenix) - see
@@ -655,7 +657,11 @@ in
           { AdGuard = {
               href = "http://${lanIp}:3000"; icon = "adguard-home.png";
               description = "DNS filter (LAN + tailnet)";
-              widget = { type = "adguard"; url = "http://127.0.0.1:3000"; };
+              widget = {
+                type = "adguard"; url = "http://127.0.0.1:3000";
+                username = "{{HOMEPAGE_VAR_ADGUARD_USER}}";        # the web UI login, from secrets/homepage-env.age
+                password = "{{HOMEPAGE_VAR_ADGUARD_PASS}}";
+              };
           }; }
           { Router    = { href = "http://${gateway}";                    icon = "router.png";    description = "DIGI ZTE F8748 - DHCP, LAN DNS"; ping = gateway; }; }
           { Tailscale = { href = "https://login.tailscale.com/admin/machines"; icon = "tailscale.png"; description = "Tailnet admin (DNS, routes, keys)"; }; }

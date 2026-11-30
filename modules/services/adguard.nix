@@ -12,7 +12,7 @@
 # Upstreams are encrypted (DoH) - the same providers the Pi-hole queried
 # in plain UDP. Reverse lookups for LAN addresses go to the router, so the
 # query log shows client names.
-{ config, lib, ... }:
+{ config, lib, pkgs, ... }:
 
 let
   cfg = config.myServices.adguard;
@@ -49,9 +49,34 @@ in
       default = "192.168.1.1";
       description = "Router, asked for reverse lookups of LAN addresses (client names).";
     };
+
+    webUsersFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      example = lib.literalExpression "../../secrets/adguard-users.age";
+      description = ''
+        agenix file with the web UI login(s), one htpasswd line per user
+        (`name:bcrypt-hash`, from `htpasswd -nBC 10 <name>`). Kept out of
+        the Nix store (the repo is public): written into AdGuardHome.yaml
+        at every start. null = no login (anyone who reaches the UI).
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable {
+    age.secrets.adguard-users = lib.mkIf (cfg.webUsersFile != null) { file = cfg.webUsersFile; };
+    # DynamicUser can't read /run/agenix -> handed over as a credential;
+    # after the module's preStart has copied the (store) config into place
+    systemd.services.adguardhome = lib.mkIf (cfg.webUsersFile != null) {
+      serviceConfig.LoadCredential = [ "users:${config.age.secrets.adguard-users.path}" ];
+      restartTriggers = [ (builtins.hashFile "sha256" cfg.webUsersFile) ];
+      preStart = lib.mkAfter ''
+        users=$(${pkgs.gnugrep}/bin/grep -v "^\s*$" "$CREDENTIALS_DIRECTORY/users" \
+          | ${pkgs.jq}/bin/jq -R -s -c 'split("\n") | map(select(length > 0) | split(":") | {name: .[0], password: (.[1:] | join(":"))})')
+        U="$users" ${pkgs.yq-go}/bin/yq -i '.users = env(U)' "$STATE_DIRECTORY/AdGuardHome.yaml"
+      '';
+    };
+
     # Bind the tailnet address even before tailscaled has put it on
     # tailscale0 (otherwise AdGuard fails at boot and only recovers on a
     # restart). Harmless for everything else.
