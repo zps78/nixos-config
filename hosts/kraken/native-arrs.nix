@@ -159,6 +159,10 @@ lib.mkMerge [
           download_dir = "/data/usenet/incomplete";
           complete_dir = "/data/usenet/complete";
           download_free = "";
+          # completed downloads: dirs 775, files 664 - files out of RAR archives
+          # otherwise keep the archive's modes (-rw-------, 2026-11-29), which NFS
+          # clients (zp on kuro) can't read
+          permissions = "775";
           direct_unpack = true;
           direct_unpack_tested = true;
           enable_multipar = true;

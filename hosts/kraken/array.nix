@@ -89,6 +89,9 @@ in
   # A replacement Exos may need the same.
   services.udev.extraRules = ''
     ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="sd[a-z]*", ENV{DEVTYPE}=="disk", ENV{ID_MODEL}=="ST16000NM001G*|WDC_WD20EFRX*", RUN+="${pkgs.hdparm}/bin/hdparm -S 241 /dev/%k"
+    # the unused 2TB WD Reds ignore -S (never slept in 2 days of logging, 2026-11-30):
+    # spin them down right away when they appear; nothing reads them (no pool)
+    ACTION=="add", SUBSYSTEM=="block", KERNEL=="sd[a-z]*", ENV{DEVTYPE}=="disk", ENV{ID_MODEL}=="WDC_WD20EFRX*", RUN+="${pkgs.hdparm}/bin/hdparm -y /dev/%k"
   '';
   services.scrutiny.collector.settings.commands.metrics_smart_args = "--xall --json -n standby";
 
