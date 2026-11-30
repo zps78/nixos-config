@@ -70,10 +70,18 @@ in
     systemd.services.adguardhome = lib.mkIf (cfg.webUsersFile != null) {
       serviceConfig.LoadCredential = [ "users:${config.age.secrets.adguard-users.path}" ];
       restartTriggers = [ (builtins.hashFile "sha256" cfg.webUsersFile) ];
+      # plain shell only: the unit's seccomp filter kills yq-go ("Bad system call",
+      # 2026-11-30). The store config has no users: key, so the block is appended.
       preStart = lib.mkAfter ''
-        users=$(${pkgs.gnugrep}/bin/grep -v "^\s*$" "$CREDENTIALS_DIRECTORY/users" \
-          | ${pkgs.jq}/bin/jq -R -s -c 'split("\n") | map(select(length > 0) | split(":") | {name: .[0], password: (.[1:] | join(":"))})')
-        U="$users" ${pkgs.yq-go}/bin/yq -i '.users = env(U)' "$STATE_DIRECTORY/AdGuardHome.yaml"
+        f="$STATE_DIRECTORY/AdGuardHome.yaml"
+        ${pkgs.gnused}/bin/sed -i "/^users:/d" "$f"
+        {
+          echo "users:"
+          while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            printf '  - name: "%s"\n    password: "%s"\n' "''${line%%:*}" "''${line#*:}"
+          done < "$CREDENTIALS_DIRECTORY/users"
+        } >> "$f"
       '';
     };
 
