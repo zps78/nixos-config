@@ -134,13 +134,57 @@ in
 
     # "unit failed": an OnFailure hook on each listed unit.
     systemd.services = lib.mkMerge [ ({
+      # One alert per outage, not per failed start: a unit stuck in a restart
+      # loop (AdGuard, 2026-11-30: a message every ~5 s) triggers OnFailure on
+      # every attempt. State per unit in /var/lib/ntfy-failure/<unit>:
+      # "<first failure> <last sent> <failures>". First failure -> alert,
+      # then at most one "still failing" reminder per 30 min; the recovery
+      # check below sends one "recovered" and clears the state.
       "ntfy-failure@" = {
         description = "ntfy alert: %i failed";
-        serviceConfig.Type = "oneshot";
+        serviceConfig = { Type = "oneshot"; StateDirectory = "ntfy-failure"; };
         scriptArgs = "%i";
-        path = [ ntfySend config.systemd.package ];
+        path = [ ntfySend config.systemd.package pkgs.coreutils ];
         script = ''
-          journalctl -u "$1" -n 15 --no-pager -o cat | ntfy-send "$1 failed" high rotating_light
+          f="$STATE_DIRECTORY/$1"; now=$(date +%s)
+          if [ -f "$f" ]; then
+            read -r first sent count < "$f"; count=$((count + 1))
+            if [ $((now - sent)) -ge 1800 ]; then
+              { echo "Still failing: $count failed starts since $(date -d "@$first" +%H:%M)."; echo
+                journalctl -u "$1" -n 10 --no-pager -o cat; } | ntfy-send "$1 still failing" high rotating_light
+              sent=$now
+            fi
+            echo "$first $sent $count" > "$f"
+          else
+            journalctl -u "$1" -n 15 --no-pager -o cat | ntfy-send "$1 failed" high rotating_light
+            echo "$now $now 1" > "$f"
+          fi
+        '';
+      };
+
+      # Every minute: units with an open alert that run cleanly again ->
+      # one "recovered" message. Long-running services count as recovered
+      # when active; oneshots/timers when their last run ended successfully.
+      ntfy-recovery = {
+        description = "ntfy alert: recovered units";
+        serviceConfig = { Type = "oneshot"; StateDirectory = "ntfy-failure"; };
+        path = [ ntfySend config.systemd.package pkgs.coreutils ];
+        script = ''
+          now=$(date +%s)
+          for f in "$STATE_DIRECTORY"/*; do
+            [ -f "$f" ] || continue
+            u=$(basename "$f")
+            state=$(systemctl show -p ActiveState --value "$u")
+            result=$(systemctl show -p Result --value "$u")
+            case "$state/$result" in
+              active/*|inactive/success) ;;
+              *) continue ;;
+            esac
+            read -r first sent count < "$f"
+            echo "Back to normal after $(( (now - first) / 60 )) min ($count failed start(s) since $(date -d "@$first" +%H:%M))." \
+              | ntfy-send "$u recovered" default white_check_mark
+            rm -f "$f"
+          done
         '';
       };
 
@@ -230,6 +274,11 @@ in
       onSuccess = [ "hc-ping@${slug}.service" ];
     }) (lib.optionalAttrs (cfg.healthchecks.pingKeyFile != null) cfg.healthchecks.checks))
     ];
+
+    systemd.timers.ntfy-recovery = {
+      wantedBy = [ "timers.target" ];
+      timerConfig = { OnBootSec = "2min"; OnUnitActiveSec = "1min"; AccuracySec = "15s"; };
+    };
 
     systemd.timers.heartbeat = lib.mkIf (cfg.heartbeatUrlFile != null) {
       wantedBy = [ "timers.target" ];
