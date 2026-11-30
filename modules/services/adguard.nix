@@ -12,7 +12,7 @@
 # Upstreams are encrypted (DoH) - the same providers the Pi-hole queried
 # in plain UDP. Reverse lookups for LAN addresses go to the router, so the
 # query log shows client names.
-{ config, lib, pkgs, ... }:
+{ config, lib, ... }:
 
 let
   cfg = config.myServices.adguard;
@@ -73,8 +73,9 @@ in
       # plain shell only: the unit's seccomp filter kills yq-go ("Bad system call",
       # 2026-11-30). The store config has no users: key, so the block is appended.
       preStart = lib.mkAfter ''
+        # bash builtins only - the unit's seccomp filter also killed `sed -i`
+        # (it chowns its temp file); the store config never has a users: key
         f="$STATE_DIRECTORY/AdGuardHome.yaml"
-        ${pkgs.gnused}/bin/sed -i "/^users:/d" "$f"
         {
           echo "users:"
           while IFS= read -r line; do
