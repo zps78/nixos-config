@@ -19,6 +19,11 @@
 { config, lib, pkgs, ... }:
 
 let
+  cudaPkgs = import pkgs.path {
+    inherit (pkgs.stdenv.hostPlatform) system;
+    config = { allowUnfree = true; cudaSupport = true; };
+  };
+
   restored = true;    # 2026-11-29: dump from karma 11-26 02:00 restored (43004 assets)
 in
 {
@@ -52,6 +57,25 @@ in
   systemd.services.postgresql-setup.serviceConfig.ExecStartPost = lib.mkAfter [
     "${lib.getExe' config.services.postgresql.package "psql"} -d postgres -c \"ALTER DATABASE immich OWNER TO media\""
   ];
+
+  # ── machine learning on the RTX 4060 Ti (2026-11-30) ─────────────────
+  # nixpkgs' immich-ml is CPU-only (CUDA is unfree, not on cache.nixos.org).
+  # The NixOS CUDA team's cache has it prebuilt with CUDA onnxruntime for
+  # this nixpkgs revision when evaluated exactly like this (a separate
+  # nixpkgs instance with cudaSupport, used for nothing else). Key checked
+  # against the cache's signatures 2026-11-30 (a wrong key was rejected).
+  # After a flake update the cache may lag - then onnxruntime builds locally
+  # (hours) once.
+  # Idle: models unload after 5 min (MACHINE_LEARNING_MODEL_TTL), so no
+  # VRAM/compute is held while Steam/Sunshine use the GPU.
+  nix.settings = {
+    substituters = [ "https://cache.nixos-cuda.org" ];
+    trusted-public-keys = [ "cache.nixos-cuda.org:74DUi4Ye579gUqzH4ziL9IyiJBlDpMRn9MBN8oNan9M=" ];
+  };
+  systemd.services.immich-machine-learning = {
+    environment.LD_LIBRARY_PATH = "/run/opengl-driver/lib";   # NVIDIA's libcuda
+    serviceConfig.ExecStart = lib.mkForce (lib.getExe cudaPkgs.immich-machine-learning);
+  };
 
   systemd.services.immich-server = {
     unitConfig.RequiresMountsFor = [ "/srv/photos" ];
