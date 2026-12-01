@@ -151,10 +151,11 @@ undecided; can come out if SATA ports run short), krieger's T500 1TB 2409474EC4D
 
 ## 5. After
 
-- [ ] originals on the array disks (home ~970G, backup ~327G, trading 374G) come along
-      as a FALLBACK only - stale from move day (kuro's NFS uses the vault copies).
-      After 1-2 weeks on kraken + a verification (sizes/file counts vs vault): delete
-      them from disk1-5 -> ~1.7 TB free, the array media-only. Never write to them.
+- [x] originals on the array disks deleted 2026-12-01 (~2.2 TB freed, array media-only):
+      home/trading/backup verified identical with vault (path+size+mtime, 0 missing);
+      photos-array (481G, never in vault) SHA-1-checked against Immich - the 12,216
+      missing photos/videos imported into Immich, 437 non-media files copied to
+      /srv/home/photos-array-extras. Then the datasets + old Unraid snapshots destroyed.
       (nvme-appdata, nvme-immich, ssd-downloads get wiped when they take their new roles.)
 - [x] SnapRAID with the old parity disk (2026-11-27; first sync running, ~14 h -
       no parity protection until it finishes)

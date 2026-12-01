@@ -9,8 +9,8 @@
 #             the media datasets of disk1-5 (each disk is a single-disk ZFS
 #             pool from Unraid; ZFS detects corruption, SnapRAID repairs it
 #             and rebuilds a dead disk). One data entry per disk: only
-#             /mnt/diskN/media-server (photos-array and the stale home/trading
-#             copies on disk2-4 aren't covered - a second entry on the same
+#             /mnt/diskN/media-server (the only dataset left on disk1-5 since
+#             2026-12-01; anything else added there isn't covered - a second entry on the same
 #             disk would break the recovery maths).
 #   scrubs    rpool/games/vault/scratch monthly (modules/storage), disk1-5
 #             quarterly (user's decision 2026-11-25), each with a
