@@ -359,13 +359,17 @@ in
       environment = lsio;
       volumes = [ "${appdata}/prowlarr:/config" ];
     };
-    byparr = inVpn {
+    byparr = let c = inVpn {
       image = "ghcr.io/thephaseless/byparr@sha256:c66fa161187b8fa527bfad7eefa2647ea1c553f77df68cbffd6fe83366d1787b";
       # squid home-proxy (1337x via the home IP), now home-proxy below,
       # reached on the VPN bridge's host side
       environment = { PORT = "8191"; HOST = "0.0.0.0"; BROWSER_LOCALE = "en-US"; TZ = config.time.timeZone;
                       PROXY_SERVER = "http://192.168.15.5:3128"; };
     };
+    # max 1.5 cores: each 1337x challenge spiked all cores for a few seconds
+    # and the CPU fan ramped up (~every 10 min); capped, a solve just takes
+    # a bit longer. (--cpus, not CPUQuota: the container has its own cgroup)
+    in c // { extraOptions = c.extraOptions ++ [ "--cpus=1.5" ]; };
     sonarr = inVpn {
       image = "lscr.io/linuxserver/sonarr@sha256:339814bbf50599ac3b59077c252f29833d0138b59a062d0e82ce37bdc7f04f86";
       environment = lsio;
