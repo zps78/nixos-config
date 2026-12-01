@@ -261,7 +261,7 @@ in
     brother-hl-l8230cdw.enable                   = true;                       # CUPS queue for print-mail (email-to-print)
     docker.enable                                = false;                      # containers run on Podman (virtualisation.podman, with StemDeck)
     aiStack.enable                               = false;
-    libvirt.enable                               = false;                      # later: the Office VM (karma's domains share)
+    libvirt.enable                               = false;                      # Office VM dropped 2026-12-01 (Nextcloud instead)
     ssh.enable                                   = true;
     ssh.passwordAuth                             = false;
     ssh.authorizedKeys                           = [

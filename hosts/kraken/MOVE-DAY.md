@@ -136,9 +136,8 @@ undecided; can come out if SATA ports run short), krieger's T500 1TB 2409474EC4D
 - [x] move day: delete plex.zulupapa.org (route + DNS) on karma's tunnel (2026-11-27).
       audiobooks.jpc.onl done 2026-11-27 (redirect URLs need the /audiobookshelf subfolder)
 - [ ] after: Phockup + Calibre (kept, set up later)
-- [ ] Office VM (copied 2026-11-26, checksums match): kraken ~/office-vm = vdisk1.img
-      (100G sparse, 19G used), Office.xml, NVRAM (UEFI vars). Set up with libvirt
-      (myServices.libvirt), adapt OVMF paths/emulator/bridge; Windows may want reactivation
+- [x] Office VM: dropped 2026-12-01 (user moved to Nextcloud + ONLYOFFICE);
+      kraken ~/office-vm deleted
 - [x] port karma's User Scripts as systemd timers (2026-11-29, hosts/kraken/arr-scripts.nix; keys read from config.xml, no agenix): limited-backlog-search
       (every minute, alternating one Radarr/Sonarr missing-item search; karma used ports
       1070/1060 -> kraken 7878/8989) and fix-empty-year-folders (every 20 min, Sonarr "()"
