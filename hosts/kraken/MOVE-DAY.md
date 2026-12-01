@@ -143,7 +143,7 @@ undecided; can come out if SATA ports run short), krieger's T500 1TB 2409474EC4D
       1070/1060 -> kraken 7878/8989) and fix-empty-year-folders (every 20 min, Sonarr "()"
       folders). vm.max_map_count was for Seafile - drop. (Their Radarr/Sonarr API keys
       showed up in a session log 2026-11-26 - rotate when convenient.)
-- [ ] PS5 to .5 (LAN plan) - tunnel routes and kuro's mounts are done
+- [x] PS5 to .5 (LAN plan, 2026-12-01)
 - [ ] Homepage "work" group from karma's services.yaml (later, user's call): AIP (ais.nav.pt
       eAIP), NAV mail (OWA), navclock, Word / Excel / PowerPoint / OneDrive links. Source:
       /srv/appdata/karma/homepage/services.yaml, group "work". (3D apps OrcaSlicer / Bambu
