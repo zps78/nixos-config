@@ -3,7 +3,9 @@
 # Apps moved out of their containers (karma-services.nix) into the NixOS
 # modules, one by one, only when nixpkgs has the version the container ran
 # (no one-way database migration): Radarr + Lidarr, Plex, Audiobookshelf
-# (2026-11-29). The arrs below; Plex and Audiobookshelf at the end.
+# (2026-11-29), Sonarr (2026-12-01: nixpkgs' v5 pre-release, started from the
+# v4 database in @pre-sonarr-v5 because the briefly-run container 3041 had
+# migrated past what 2997 knows). The arrs below; Plex and Audiobookshelf at the end.
 #
 # Kept 1:1 so nothing inside the apps changes:
 #   - same data folder (the container's /config) and user (media:users = 99:100)
@@ -49,6 +51,7 @@ let
   sabnzbdNative = builtins.pathExists sabnzbdSecret;   # same check in karma-services.nix
 in
 lib.mkMerge [
+  (app "sonarr" "${media}/media/tvshows:/tvshows")
   (app "radarr" "${media}/media/movies:/movies")
   (app "lidarr" "${media}/media/music:/music")
 

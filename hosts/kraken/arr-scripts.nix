@@ -18,7 +18,7 @@ let
 
   job = mode: {
     description = "arr maintenance: ${mode}";
-    after = [ "podman-sonarr.service" "radarr.service" ];
+    after = [ "sonarr.service" "radarr.service" ];
     serviceConfig = {
       Type = "oneshot";
       ExecStart = "${script} ${mode}";

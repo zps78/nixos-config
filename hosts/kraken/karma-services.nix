@@ -51,7 +51,7 @@ let
   # keep their port mapping and Homepage tile here, but no container
   # SABnzbd only once its agenix secret exists (native-arrs.nix, same check)
   sabnzbdNative = builtins.pathExists ../../secrets/sabnzbd-secrets.age;
-  nativeVpnApps = [ "radarr" "lidarr" "bazarr" ] ++ lib.optional sabnzbdNative "sabnzbd";
+  nativeVpnApps = [ "sonarr" "radarr" "lidarr" "bazarr" ] ++ lib.optional sabnzbdNative "sabnzbd";
   vpnContainers = lib.subtractLists nativeVpnApps (lib.attrNames vpnPorts);
 
   containerNames = [ "plex-auto-languages" ]   # plex: native (native-arrs.nix)
@@ -370,15 +370,9 @@ in
     # and the CPU fan ramped up (~every 10 min); capped, a solve just takes
     # a bit longer. (--cpus, not CPUQuota: the container has its own cgroup)
     in c // { extraOptions = c.extraOptions ++ [ "--cpus=1.5" ]; };
-    sonarr = inVpn {
-      # v5 pre-release (develop tag = 5.0.0.3041-ls213, 2026-12-01; user's call).
-      # Back to v4 = restore rpool/safe/appdata@pre-sonarr-v5 (the DB migration is
-      # one-way) + the old pin sha256:339814bbf50599ac3b59077c252f29833d0138b59a062d0e82ce37bdc7f04f86
-      image = "lscr.io/linuxserver/sonarr@sha256:60469d6ce41dd30b6bbedaee7fc4b67309e5a399e163579d58bf2532c49a37f2";
-      environment = lsio;
-      volumes = [ "${appdata}/sonarr:/config" "${media}/torrents/complete:/downloads"
-                  "${media}/media/tvshows:/tvshows" "/mnt/scratch/usenet:/data/usenet" "/mnt/scratch:/scratch" ];
-    };
+    # sonarr: native since 2026-12-01 (nixpkgs v5 pre-release, hosts/kraken/native-arrs.nix);
+    #   the v4 container pin was sha256:339814bbf50599ac3b59077c252f29833d0138b59a062d0e82ce37bdc7f04f86,
+    #   its v4 database = rpool/safe/appdata@pre-sonarr-v5
     # radarr, lidarr: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
     # bazarr: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
     lazylibrarian = inVpn {
