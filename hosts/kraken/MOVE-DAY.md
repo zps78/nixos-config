@@ -144,10 +144,11 @@ undecided; can come out if SATA ports run short), krieger's T500 1TB 2409474EC4D
       folders). vm.max_map_count was for Seafile - drop. (Their Radarr/Sonarr API keys
       showed up in a session log 2026-11-26 - rotated 2026-12-01.)
 - [x] PS5 to .5 (LAN plan, 2026-12-01)
-- [ ] Homepage "Work" group: created 2026-12-01 with SkyRoster; still to port from karma (user's call): AIP (ais.nav.pt
-      eAIP), NAV mail (OWA), navclock, Word / Excel / PowerPoint / OneDrive links. Source:
-      /srv/appdata/karma/homepage/services.yaml, group "work". (3D apps OrcaSlicer / Bambu
-      Studio were containers on karma - not moved.)
+- [x] Homepage "Work" group (2026-12-01): SkyRoster (new), AIP eAIP, navclock, Outlook
+      (outlook.cloud.microsoft - replaces the old NAV OWA mail), Word / Excel / PowerPoint /
+      OneDrive (generic microsoft365.com link). Ported from karma's services.yaml group "work".
+      (3D apps OrcaSlicer / Bambu Studio were containers on karma - not moved; the fr24feed
+      tile is the fr24feed item.)
 
 ## 5. After
 

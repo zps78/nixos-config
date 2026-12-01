@@ -683,10 +683,23 @@ in
         ];
       }
       {
-        # Work links (karma had a "work" group too - MOVE-DAY.md). No status
-        # checks: skyroster answers 403 to anything but a browser session.
-        Work = [
-          { SkyRoster = { href = "https://skyroster.nav.pt/#/home"; icon = "mdi-calendar-account"; description = "Roster"; }; }
+        # Work links (from karma's "work" group, NAV OWA mail replaced by
+        # Outlook). Status checks only where the site answers a plain GET
+        # with 200 - skyroster says 403, Outlook 417, Office redirects.
+        Work = let
+          papirus = n: "https://cdn.jsdelivr.net/gh/PapirusDevelopmentTeam/papirus_icons/src/apps_${n}.svg";
+          aip = "https://ais.nav.pt/wp-content/uploads/AIS_Files/eAIP_Current/eAIP_Online/eAIP/html";
+          office = app: { href = "https://www.office.com/launch/${app}?auth=2"; icon = papirus "microsoft_${app}"; description = "Office 365 online"; };
+        in [
+          { SkyRoster  = { href = "https://skyroster.nav.pt/#/home"; icon = "mdi-calendar-account"; description = "Roster"; }; }
+          { AIP        = { href = "${aip}/index.html"; icon = "${aip}/images/logonav.png"; description = "NAV AIS online eAIP"; siteMonitor = "${aip}/index.html"; }; }
+          { navclock   = { href = "https://navclock.nav.pt/login"; icon = papirus "clocksync"; description = "Registo de assiduidade"; siteMonitor = "https://navclock.nav.pt/login"; }; }
+          { Outlook    = { href = "https://outlook.cloud.microsoft/mail/inbox/"; icon = papirus "microsoft_outlook"; description = "Mail"; }; }
+          { Word       = office "word"; }
+          { Excel      = office "excel"; }
+          { PowerPoint = office "powerpoint"; }
+          # the generic link: it redirects to the signed-in account's OneDrive
+          { OneDrive   = { href = "https://www.microsoft365.com/onedrive"; icon = papirus "microsoft_onedrive"; description = "1 TB"; }; }
         ];
       }
       {
