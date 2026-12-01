@@ -28,7 +28,7 @@ let
         nfs-home      = "/srv/home";
         nfs-media     = "/mnt/user/media-server/media";
         nfs-paperless = "/var/lib/paperless/media/documents/originals";   # read-only: the scans, even with Paperless down
-        nfs-torrents  = "/mnt/user/media-server/torrents/complete";
+        nfs-torrents  = "/mnt/scratch/torrents/complete";   # finished downloads on the scratch SSD
         nfs-trading   = "/srv/trading";
       };
     };

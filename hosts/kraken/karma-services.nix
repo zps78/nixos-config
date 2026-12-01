@@ -162,6 +162,7 @@ in
   # ── NFS for kuro, krugerrand, kimi, kepler (modules/shares/nfs, its
   # `server` flips to "kraken" on move day). Same options as karma's
   # Unraid exports; Paperless's originals read-only, read as its user.
+  # torrents = finished downloads on the scratch SSD (ZFS: own fsid).
   # fsid on the mergerfs paths (a FUSE filesystem has no stable one).
   services.nfs.server = lib.mkIf arrayInstalled {
     enable = true;
@@ -174,7 +175,7 @@ in
       /srv/home                                    ${rw null}
       /srv/trading                                 ${rw null}
       ${media}/media                    ${rw 101}
-      ${media}/torrents/complete        ${rw 102}
+      /mnt/scratch/torrents/complete               ${rw null}
       /var/lib/paperless/media/documents/originals ${ro-as config.users.users.paperless.uid}
     '';
   };
@@ -479,7 +480,7 @@ in
     }))
     # qBittorrent: karma's container paths, as media:users
     (lib.mkIf arrayInstalled {
-      nfs-server.unitConfig.RequiresMountsFor = [ "/mnt/user" "/srv/home" "/srv/backup" "/srv/trading" ];
+      nfs-server.unitConfig.RequiresMountsFor = [ "/mnt/user" "/mnt/scratch" "/srv/home" "/srv/backup" "/srv/trading" ];
       qbittorrent = {
         unitConfig.RequiresMountsFor = [ media "/mnt/scratch" ];
         serviceConfig.BindPaths = [
