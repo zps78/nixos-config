@@ -69,7 +69,7 @@ undecided; can come out if SATA ports run short), krieger's T500 1TB 2409474EC4D
       downloads/ and library/ (flat: movies, tvshows, music, ebooks, audiobooks…),
       mergerfs at /mnt/user; arrs + clients mount /mnt/user as /data,
       Plex/ABS keep per-folder mounts
-- [ ] Immich (originals on vault, thumbs/DB on the T500 mirror)
+- [x] Immich (originals on vault, thumbs/DB on the T500 mirror) - native 2026-11-29, ML on the GPU
 - [x] Audiobookshelf (+ its OIDC login; audiobooks.jpc.onl, 2026-11-27), Seerr, Calibre-Web, LazyLibrarian, ytdl,
       Threadfin/EPG, fr24feed (DVB-T stick), squid home-proxy, Krusader → FileBrowser
 - [x] tunnel routes for plex/audiobookshelf/seerr move to kraken's tunnel per app
@@ -135,7 +135,7 @@ undecided; can come out if SATA ports run short), krieger's T500 1TB 2409474EC4D
       Seerr on karma stopped 2026-11-26; seerr.zulupapa.org route + DNS deleted.
 - [x] move day: delete plex.zulupapa.org (route + DNS) on karma's tunnel (2026-11-27).
       audiobooks.jpc.onl done 2026-11-27 (redirect URLs need the /audiobookshelf subfolder)
-- [ ] after: Immich (Audiobookshelf done 2026-11-27); Phockup + Calibre (kept, set up later)
+- [ ] after: Phockup + Calibre (kept, set up later)
 - [ ] Office VM (copied 2026-11-26, checksums match): kraken ~/office-vm = vdisk1.img
       (100G sparse, 19G used), Office.xml, NVRAM (UEFI vars). Set up with libvirt
       (myServices.libvirt), adapt OVMF paths/emulator/bridge; Windows may want reactivation
