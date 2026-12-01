@@ -371,7 +371,10 @@ in
     # a bit longer. (--cpus, not CPUQuota: the container has its own cgroup)
     in c // { extraOptions = c.extraOptions ++ [ "--cpus=1.5" ]; };
     sonarr = inVpn {
-      image = "lscr.io/linuxserver/sonarr@sha256:339814bbf50599ac3b59077c252f29833d0138b59a062d0e82ce37bdc7f04f86";
+      # v5 pre-release (develop tag = 5.0.0.3041-ls213, 2026-12-01; user's call).
+      # Back to v4 = restore rpool/safe/appdata@pre-sonarr-v5 (the DB migration is
+      # one-way) + the old pin sha256:339814bbf50599ac3b59077c252f29833d0138b59a062d0e82ce37bdc7f04f86
+      image = "lscr.io/linuxserver/sonarr@sha256:60469d6ce41dd30b6bbedaee7fc4b67309e5a399e163579d58bf2532c49a37f2";
       environment = lsio;
       volumes = [ "${appdata}/sonarr:/config" "${media}/torrents/complete:/downloads"
                   "${media}/media/tvshows:/tvshows" "/mnt/scratch/usenet:/data/usenet" "/mnt/scratch:/scratch" ];
