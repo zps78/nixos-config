@@ -571,6 +571,7 @@ in
       layout.Network = { style = "row"; columns = 4; };
       layout.Devices = { style = "row"; columns = 2; };
       layout.Downloads = { style = "row"; columns = 2; };
+      layout.Work = { style = "row"; columns = 4; };
     };
     widgets = [
       # One disk per pool: "/" (rpool - every rpool dataset shares its free
@@ -679,6 +680,13 @@ in
         Devices = [
           { Printer = { href = "http://192.168.1.100"; icon = "brother.svg"; description = "Brother HL-L8230CDW"; siteMonitor = "http://192.168.1.100"; }; }
           { Scanner = { href = "http://192.168.1.101"; icon = "brother.svg"; description = "Brother ADS-4300N";  ping = "192.168.1.101"; }; }   # not siteMonitor: its web server sends a body on HEAD, Homepage's check chokes on it
+        ];
+      }
+      {
+        # Work links (karma had a "work" group too - MOVE-DAY.md). No status
+        # checks: skyroster answers 403 to anything but a browser session.
+        Work = [
+          { SkyRoster = { href = "https://skyroster.nav.pt/#/home"; icon = "mdi-calendar-account"; description = "Roster"; }; }
         ];
       }
       {
