@@ -252,6 +252,12 @@ in
           for p in $(zpool list -H -o name); do
             health=$(zpool list -H -o health "$p")
             scan=$(zpool status "$p" | sed -n 's/^ *scan: //p')
+            # never scrubbed (e.g. kraken's media disks before their first
+            # quarterly run): note it, but it's not a problem
+            if [ -z "$scan" ]; then
+              [ "$health" != ONLINE ] && bad=1
+              body="$body$p: $health, not scrubbed yet"$'\n'; continue
+            fi
             errors=$(echo "$scan" | sed -nE 's/^scrub repaired .* with ([0-9]+) errors.*/\1/p')
             line=$(echo "$scan" | sed -E 's/^scrub repaired ([^ ]+) in ([^ ]+) with ([0-9]+) errors.*/\3 errors, repaired \1, took \2/')
             if [ "$health" != ONLINE ] || [ "''${errors:-x}" != 0 ]; then bad=1; fi
