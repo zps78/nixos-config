@@ -55,8 +55,7 @@ in
     # downloads and work folders change all the time and are re-downloadable
     # (they also made the first sync warn about files changing under it)
     exclude = [ "*.unrecoverable" "/lost+found/" ".Trash-*/" "*.!qB" "*.part" "/.zfs/"
-                "/torrents/"       # karma's old downloads, until deleted (usenet, downloads, handbrake, unmanic: gone 2026-12-02)
-                "/youtube-dl/" ];  # the ytdl container's live folder
+                "/youtube-dl/" ];  # the ytdl container's live folder (karma's torrents, usenet, unmanic... gone 2026-12-02)
     sync.interval = "01:00";                                     # daily
     scrub = { interval = "Mon *-*-* 02:00:00"; plan = 8; olderThan = 10; };   # weekly, 8% of the oldest
   };

@@ -25,7 +25,6 @@ let
 
   # the container's volumes, as BindPaths
   common = [
-    "${media}/torrents/complete:/downloads"
     "/mnt/scratch/usenet:/data/usenet"
     "/mnt/scratch:/scratch"
   ];

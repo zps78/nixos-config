@@ -17,7 +17,7 @@
 # Switch: arrayInstalled. false (until the disks are in): containers are
 # defined but never start, nothing references the array. true (move day,
 # after a read-only import + check): imports disk1-5, mergerfs at
-# /mnt/user, qBittorrent sees /torrents, containers start at boot.
+# /mnt/user, containers start at boot.
 #
 # Appdata came from karma-copy (then /srv/appdata/karma/<app>); the final
 # sync ran with karma's containers stopped. Converting to native
@@ -387,7 +387,7 @@ in
       image = "lscr.io/linuxserver/lazylibrarian@sha256:aae834d6f933cd6339b19f23c42f7d154b8eff8bd5b31f6705e5e605f0bd0170";
       environment = lsio;
       volumes = [ "${appdata}/lazylibrarian:/config" "${media}/media/audiobooks:/audiobooks"
-                  "${media}/torrents/complete:/downloads" "${media}/media/books-ingest:/ebook-ingest"
+                  "${media}/media/books-ingest:/ebook-ingest"
                   "/mnt/scratch/usenet:/data/usenet" "/mnt/scratch:/scratch" ];
     };
     ytdl = inVpn {
@@ -491,8 +491,7 @@ in
       qbittorrent = {
         unitConfig.RequiresMountsFor = [ media "/mnt/scratch" ];
         serviceConfig.BindPaths = [
-          "${media}/torrents:/torrents"                  # the arrs' path mapping (localhost:/torrents/complete/) stays valid
-          "/mnt/scratch:/scratch"                        # new downloads (same path in the arrs - no mapping needed)
+          "/mnt/scratch:/scratch"                        # downloads (same path in the arrs - no mapping needed; karma's /torrents dropped 2026-12)
           "${media}/media/books-ingest:/ebook-ingest"
         ];
         serviceConfig.UMask = lib.mkForce "0022";
