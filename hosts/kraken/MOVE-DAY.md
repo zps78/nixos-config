@@ -169,8 +169,10 @@ undecided; can come out if SATA ports run short), krieger's T500 1TB 2409474EC4D
       (for the Calibre item): karma-only copies (Immich + its Postgres, Paperless -
       75 docs vs kraken's 92, qBittorrent, gluetun, cloudflared, Homepage yaml with
       plain-text keys…) and the desktop-app containers (Bambu, Orca, Firefox, Libation…) deleted
-- [ ] delete media-server/torrents after the games copy is verified, then drop
-      /torrents/ from SnapRAID's excludes and qBittorrent's ${media}/torrents bind
+- [x] media-server/torrents emptied 2026-12-02 (games copy checksum-verified), its mounts +
+      SnapRAID exclude dropped; app data moved to /srv/appdata/<app> (out of karma/),
+      karma-services.nix -> media-services.nix (~/appdata-move.sh). Snapshot
+      rpool/safe/appdata@pre-appdata-move kept for a while.
 - [x] SnapRAID with the old parity disk (2026-11-27; first sync running, ~14 h -
       no parity protection until it finishes)
 - [x] quarterly scrub for the media pool + its healthchecks check (zfs-scrub-media)
