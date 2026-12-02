@@ -158,7 +158,25 @@ in
 
     networking.firewall.interfaces = lib.genAttrs cfg.interfaces (_: { allowedTCPPorts = [ 443 ]; });
 
+    # previewgenerator: thumbnails made in the background instead of on first
+    # view. Nextcloud queues new/changed files; this works the queue every
+    # 10 min. Existing files once by hand (long):
+    #   sudo nextcloud-occ preview:generate-all
+    systemd.services.nextcloud-previews = lib.mkIf (lib.elem "previewgenerator" cfg.apps) {
+      description = "Nextcloud: pre-generate previews for new files";
+      after = [ "nextcloud-setup.service" ];
+      requires = [ "nextcloud-setup.service" ];
+      serviceConfig = { Type = "oneshot"; User = "nextcloud"; Nice = 10; IOSchedulingClass = "idle"; };
+      script = "${nc.occ}/bin/nextcloud-occ preview:pre-generate";
+      restartIfChanged = false;                  # a long run must not hold up nixos-rebuild
+    };
+    systemd.timers.nextcloud-previews = lib.mkIf (lib.elem "previewgenerator" cfg.apps) {
+      wantedBy = [ "timers.target" ];
+      timerConfig = { OnCalendar = "*:0/10"; RandomizedDelaySec = "60"; };
+    };
+
     myServices.alerts.failureUnits = lib.mkIf config.myServices.alerts.enable
-      [ "nextcloud-setup" "nextcloud-cron" "phpfpm-nextcloud" "nextcloud-admin-user" "nextcloud-onlyoffice-config" "postgresql" ];
+      ([ "nextcloud-setup" "nextcloud-cron" "phpfpm-nextcloud" "nextcloud-admin-user" "nextcloud-onlyoffice-config" "postgresql" ]
+       ++ lib.optional (lib.elem "previewgenerator" cfg.apps) "nextcloud-previews");
   };
 }
