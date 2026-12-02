@@ -44,6 +44,17 @@ in
 
     phoneRegion = lib.mkOption { type = lib.types.str; default = "PT"; };
 
+    apps = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "calendar" "contacts" ];
+      description = ''
+        Nextcloud apps from nixpkgs (names in pkgs.nextcloudNN.packages.apps),
+        built for this exact Nextcloud version and updated with the system.
+        The web app store stays off (NixOS default once extraApps is set).
+      '';
+    };
+
     interfaces = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
@@ -73,7 +84,8 @@ in
         # the ONLYOFFICE app talks to the Document Server on this machine
         allow_local_remote_servers = true;
       };
-      extraApps = lib.optionalAttrs oo.enable { inherit (nc.package.packages.apps) onlyoffice; };
+      extraApps = lib.genAttrs cfg.apps (a: nc.package.packages.apps.${a})
+        // lib.optionalAttrs oo.enable { inherit (nc.package.packages.apps) onlyoffice; };
       extraAppsEnable = true;
     };
 

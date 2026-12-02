@@ -413,6 +413,8 @@ in
     adminUser                                    = "zp";
     adminPassAgeFile                             = ../../secrets/nextcloud-admin.age;
     interfaces                                   = [ "enp4s0" ];
+    # from nixpkgs, not the web app store (2026-12-02)
+    apps                                         = [ "calendar" "contacts" "tasks" "notes" "deck" "cookbook" "integration_paperless" ];
   };
 
   # StemDeck (moved from karma 2026-11-26): stem separation on the GPU.
