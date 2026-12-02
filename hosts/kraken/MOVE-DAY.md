@@ -165,6 +165,10 @@ undecided; can come out if SATA ports run short), krieger's T500 1TB 2409474EC4D
       torrents/complete: game installers copied to /srv/setup/games (checksum-verified),
       Portishead albums into the library (Dummy + Portishead now FLAC), Top Gear
       specials already in the library; 3 dead torrents removed and searched again.
+- [x] /srv/appdata/karma trimmed 2026-12-02 to the 19 folders kraken's apps use + calibre
+      (for the Calibre item): karma-only copies (Immich + its Postgres, Paperless -
+      75 docs vs kraken's 92, qBittorrent, gluetun, cloudflared, Homepage yaml with
+      plain-text keys…) and the desktop-app containers (Bambu, Orca, Firefox, Libation…) deleted
 - [ ] delete media-server/torrents after the games copy is verified, then drop
       /torrents/ from SnapRAID's excludes and qBittorrent's ${media}/torrents bind
 - [x] SnapRAID with the old parity disk (2026-11-27; first sync running, ~14 h -
