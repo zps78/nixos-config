@@ -18,6 +18,9 @@
 # Presets: "H.265 MKV 1080p NVEnc", "H.265 MKV 1080p x265 10bit CRF19
 # (Scene Style)", "H.265 MKV 1080p30" (its fdk_aac audio isn't in nixpkgs'
 # HandBrake build - HandBrake falls back to its own AAC encoder).
+# On kraken the work area is /mnt/scratch/handbrake/{watch,output} (scratch
+# SSD, hosts/kraken/array.nix) - HandBrakeCLI runs on the host, so it can
+# write straight into the library (no read-only container mount as on karma).
 { config, lib, pkgs, ... }:
 
 let

@@ -158,6 +158,15 @@ undecided; can come out if SATA ports run short), krieger's T500 1TB 2409474EC4D
       missing photos/videos imported into Immich, 437 non-media files copied to
       /srv/home/photos-array-extras. Then the datasets + old Unraid snapshots destroyed.
       (nvme-appdata, nvme-immich, ssd-downloads get wiped when they take their new roles.)
+- [x] karma leftovers in media-server/ cleaned up 2026-12-02, each checked against the
+      library first: unmanic/ (113G of abandoned task files; Red Dwarf not kept),
+      usenet/ (Top Gear S19 Africa Special imported as 1080p, rest dropped), handbrake/
+      (work area now /mnt/scratch/handbrake), downloads/, wger/, seafile compose file.
+      torrents/complete: game installers copied to /srv/setup/games (checksum-verified),
+      Portishead albums into the library (Dummy + Portishead now FLAC), Top Gear
+      specials already in the library; 3 dead torrents removed and searched again.
+- [ ] delete media-server/torrents after the games copy is verified, then drop
+      /torrents/ from SnapRAID's excludes and qBittorrent's ${media}/torrents bind
 - [x] SnapRAID with the old parity disk (2026-11-27; first sync running, ~14 h -
       no parity protection until it finishes)
 - [x] quarterly scrub for the media pool + its healthchecks check (zfs-scrub-media)
