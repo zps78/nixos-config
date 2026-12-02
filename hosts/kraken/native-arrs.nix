@@ -1,6 +1,6 @@
 # ../../hosts/kraken/native-arrs.nix
 #
-# Apps moved out of their containers (karma-services.nix) into the NixOS
+# Apps moved out of their containers (media-services.nix) into the NixOS
 # modules, one by one, only when nixpkgs has the version the container ran
 # (no one-way database migration): Radarr + Lidarr, Plex, Audiobookshelf
 # (2026-11-29), Sonarr (2026-12-01: nixpkgs' v5 pre-release, started from the
@@ -14,13 +14,13 @@
 #     download-client paths and the database stay valid
 #   - same network: inside the airvpn namespace (VPN-Confinement), so they
 #     still reach qBittorrent/SABnzbd/Prowlarr on localhost; LAN access and
-#     the Homepage tiles via karma-services.nix's vpnPorts mapping
-# Rollback: drop the app from nativeVpnApps in karma-services.nix and put
+#     the Homepage tiles via media-services.nix's vpnPorts mapping
+# Rollback: drop the app from nativeVpnApps in media-services.nix and put
 # its container back (git history) - the data folder is the same.
 { lib, pkgs, ... }:
 
 let
-  appdata = "/srv/appdata/karma";
+  appdata = "/srv/appdata";
   media = "/mnt/user/media-server";
 
   # the container's volumes, as BindPaths
@@ -48,7 +48,7 @@ let
     };
   };
   sabnzbdSecret = ../../secrets/sabnzbd-secrets.age;
-  sabnzbdNative = builtins.pathExists sabnzbdSecret;   # same check in karma-services.nix
+  sabnzbdNative = builtins.pathExists sabnzbdSecret;   # same check in media-services.nix
 in
 lib.mkMerge [
   (app "sonarr" "${media}/media/tvshows:/tvshows")
@@ -66,7 +66,7 @@ lib.mkMerge [
 
   # ── Seerr (2026-11-29, 3.5.2 = container). localhost:5055 for the tunnel's
   # seerr.jpc.onl (behind Access) + LAN as before (firewall in
-  # karma-services.nix). The module wants DynamicUser + /var/lib/seerr; kept
+  # media-services.nix). The module wants DynamicUser + /var/lib/seerr; kept
   # in the container's folder instead, as media (ownership fixed once, it
   # was the container's uid 1000). Sonarr/Radarr: the container reached
   # them at 192.168.1.10, which doesn't work from the host itself for the
@@ -101,7 +101,7 @@ lib.mkMerge [
 
   # ── Tautulli (2026-11-29, 2.19.1 = container). Host network now: port
   # 8030 directly (the container mapped 8030 -> 8181), firewall in
-  # karma-services.nix (LAN + Podman's network for Kometa). config.ini
+  # media-services.nix (LAN + Podman's network for Kometa). config.ini
   # holds /config/... paths (logs, backups, cache) -> /config bound.
   {
     services.tautulli = {
@@ -236,7 +236,7 @@ lib.mkMerge [
   })
 
   # ── Plex (2026-11-29, nixpkgs = the container's 1.43.5.11079). Host network
-  # as before (firewall ports stay in karma-services.nix). Same server
+  # as before (firewall ports stay in media-services.nix). Same server
   # identity: the data folder is the container's; /config is bound too in
   # case a setting still holds a container path. GPU: the module allows all
   # devices and puts /run/opengl-driver/lib (NVIDIA's libcuda) on

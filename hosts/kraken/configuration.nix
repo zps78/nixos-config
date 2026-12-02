@@ -29,7 +29,7 @@ in
 {
   imports = [
     ./hardware-configuration.nix
-    ./karma-services.nix           # TEMPORARY: karma's Plex + download group 1:1 (move day)
+    ./media-services.nix           # Plex + download group from karma (containers + firewall/NFS/Homepage; native apps: native-arrs.nix)
     ./array.nix                    # scratch SSD, SnapRAID parity, media scrubs
     ./arr-scripts.nix              # karma's User Scripts: backlog search, Sonarr "()" folders
     ./native-arrs.nix              # Radarr, Lidarr, Plex, Audiobookshelf as NixOS services (were containers)
@@ -501,7 +501,7 @@ in
   # qBittorrent behind AirVPN in a WireGuard namespace (phase-4 groundwork,
   # TEST - not the live download client yet; karma's stays in charge).
   # Own AirVPN device "kraken" (config in secrets/airvpn-wg.conf.age).
-  # Web UI: http://<lanIp>:8181 (LAN + Tailscale only; karma's port, see karma-services.nix).
+  # Web UI: http://<lanIp>:8181 (LAN + Tailscale only; karma's port, see media-services.nix).
   age.secrets.qbittorrent-webui = { file = ../../secrets/qbittorrent-webui.age; };
   systemd.services.qbittorrent.restartTriggers = [ (builtins.hashFile "sha256" config.age.secrets.qbittorrent-webui.file) ];
   myServices.vpnTorrent = {

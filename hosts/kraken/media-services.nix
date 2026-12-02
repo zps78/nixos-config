@@ -1,6 +1,13 @@
-# ../../hosts/kraken/karma-services.nix
+# ../../hosts/kraken/media-services.nix
 #
-# MOVE DAY, 1:1: karma's Plex and download group as Podman containers with
+# The media apps that came from karma: what's still a container (Prowlarr,
+# Kometa, Calibre-Web-Automated, LibreSeerr, LazyLibrarian, Threadfin, ytdl,
+# fr24feed...), plus the shared pieces for the native ones (native-arrs.nix):
+# VPN port mapping, firewall, NFS exports, Homepage tiles.
+# App data: /srv/appdata/<app> (in /srv/appdata/karma/<app> until 2026-12;
+# moved out so nothing in use looks like a leftover backup).
+#
+# History - MOVE DAY, 1:1: karma's Plex and download group as Podman containers with
 # the same images (pinned to the digests karma ran), the same container
 # paths and the same uid/gid (99:100 = media:users), so no app setting
 # changes: the arrs keep talking to each other and to qBittorrent/SABnzbd
@@ -12,15 +19,15 @@
 # after a read-only import + check): imports disk1-5, mergerfs at
 # /mnt/user, qBittorrent sees /torrents, containers start at boot.
 #
-# Appdata comes from karma-copy (/srv/appdata/karma/<app>); run the final
-# sync with karma's containers stopped first. Converting to native
+# Appdata came from karma-copy (then /srv/appdata/karma/<app>); the final
+# sync ran with karma's containers stopped. Converting to native
 # services / the downloads+library layout comes later (MOVE-DAY.md).
 { config, lib, pkgs, ... }:
 
 let
   arrayInstalled = true;   # 2026-11-27: disks in kraken, read-only import checked clean
 
-  appdata = "/srv/appdata/karma";
+  appdata = "/srv/appdata";
   media = "/mnt/user/media-server";
   disks = [ "disk1" "disk2" "disk3" "disk4" "disk5" ];
 

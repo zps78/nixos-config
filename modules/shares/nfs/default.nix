@@ -21,7 +21,7 @@ let
 
   # share name -> export path, per NAS
   servers = {
-    kraken = {                      # exported by hosts/kraken/karma-services.nix
+    kraken = {                      # exported by hosts/kraken/media-services.nix
       host = "192.168.1.10";
       exports = {
         nfs-backup    = "/srv/backup";

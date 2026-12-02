@@ -21,7 +21,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
-APPDATA = "/srv/appdata/karma"
+APPDATA = "/srv/appdata"
 HOST = "192.168.15.1"   # the VPN namespace's address, where the arrs listen
 APPS = {"sonarr": 8989, "radarr": 7878}
 STATE = os.environ.get("STATE_DIRECTORY", "/var/lib/arr-scripts")

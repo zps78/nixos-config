@@ -121,11 +121,11 @@ in
   # environment file: TUNNEL_TOKEN=<token>
   "cloudflare-tunnel.age".publicKeys = [ zp-personal kraken-host ];
 
-  # kraken's Plex token for plex-auto-languages (hosts/kraken/karma-services.nix),
+  # kraken's Plex token for plex-auto-languages (hosts/kraken/media-services.nix),
   # as an environment file: PLEX_TOKEN=<token>
   "plex-auto-languages.age".publicKeys = [ zp-personal kraken-host ];
 
-  # kraken (karma-services.nix): the FR24 sharing key for fr24feed, as an
+  # kraken (media-services.nix): the FR24 sharing key for fr24feed, as an
   # environment file (FR24FEED_FR24KEY=...)
   "fr24feed.age".publicKeys = [ zp-personal kraken-host ];
 
