@@ -811,10 +811,6 @@ in
   #     what still uses 192.168.1.5 at kraken (modules/shares/nfs nasHost,
   #     app clients), retire the Unraid karma. kraken keeps .10.
 
-  # Midnight Commander (`mc`, `sudo mc` for root-owned paths): two-pane file
-  # manager over SSH, trial since 2026-12-02 as the Krusader replacement.
-  environment.systemPackages                     = [ pkgs.mc ];
-
   # System state version - the release this host is first installed with.
   system.stateVersion                            = "26.11";
 }
