@@ -379,7 +379,9 @@ in
 
   # ONLYOFFICE Document Server (native) - the editor for Word/Excel/
   # PowerPoint/OpenDocument files in Quantum (http://<lanIp>:8097) and
-  # Nextcloud (https://office.jpc.onl). LAN + tailnet only.
+  # Nextcloud (https://office.jpc.onl). Public through the tunnel since
+  # 2026-12 (the browser loads the editor from here); requests need
+  # Nextcloud's JWT signature.
   myServices.onlyoffice = {
     enable                                       = true;
     interfaces                                   = [ "enp4s0" ];
@@ -389,8 +391,9 @@ in
   };
 
   # TLS for the LAN/tailnet web apps: Let's Encrypt via Cloudflare DNS-01
-  # (no inbound port needed). cloud.jpc.onl / office.jpc.onl are public
-  # A records -> the LAN IP, "DNS only" (reachable at home + over Tailscale).
+  # (no inbound port needed). cloud.jpc.onl / office.jpc.onl: tunnel routes
+  # (CNAME -> the tunnel); AdGuard rewrites them to the LAN IP for LAN +
+  # tailnet clients (split DNS, myServices.adguard.rewrites).
   # The token file is an env file: CLOUDFLARE_DNS_API_TOKEN=<token>
   # (Zone > DNS > Edit, jpc.onl only).
   age.secrets.acme-cloudflare.file               = ../../secrets/acme-cloudflare.age;
@@ -403,9 +406,11 @@ in
     };
   };
 
-  # Nextcloud (phase 1, 2026-11-28): next to Quantum, tailnet-only, test
-  # data only. Later: home/trading/setup move in, then Quantum goes and
-  # cloud.jpc.onl gets a tunnel route. Photos stay in Immich.
+  # Nextcloud (phase 1, 2026-11-28; public through the tunnel since 2026-12,
+  # no Cloudflare Access - the sync/phone apps can't pass it - so 2FA for
+  # every account instead). Test
+  # data only. Later: home/trading/setup move in, then Quantum goes.
+  # Photos stay in Immich.
   myServices.nextcloud = {
     enable                                       = true;
     hostName                                     = "cloud.jpc.onl";
@@ -414,7 +419,8 @@ in
     adminPassAgeFile                             = ../../secrets/nextcloud-admin.age;
     interfaces                                   = [ "enp4s0" ];
     # from nixpkgs, not the web app store (2026-12-02)
-    apps                                         = [ "calendar" "contacts" "tasks" "notes" "deck" "cookbook" "integration_paperless" "previewgenerator" ];
+    apps                                         = [ "calendar" "contacts" "tasks" "notes" "deck" "cookbook" "integration_paperless" "previewgenerator"
+                                                     "twofactor_webauthn" ];   # passkeys/security keys as 2FA (TOTP is built in)
   };
 
   # StemDeck (moved from karma 2026-11-26): stem separation on the GPU.
@@ -471,6 +477,8 @@ in
     listenAddresses                              = [ lanIp tailIp ];
     interfaces                                   = [ "enp4s0" ];
     routerAddress                                = gateway;
+    # split DNS: public through the tunnel, direct at home + on the tailnet
+    rewrites = { "cloud.jpc.onl" = lanIp; "office.jpc.onl" = lanIp; };
     # web UI login (2026-11-30): only once the secret exists, so nothing locks out
     webUsersFile                                 = let f = ../../secrets/adguard-users.age; in if builtins.pathExists f then f else null;
   };

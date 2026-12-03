@@ -83,6 +83,13 @@ in
         overwriteprotocol = "https";
         # the ONLYOFFICE app talks to the Document Server on this machine
         allow_local_remote_servers = true;
+        # Public through the Cloudflare tunnel: cloudflared runs on this host,
+        # so tunnel requests arrive from localhost. Trust only that hop and
+        # take the visitor's address from Cloudflare's header - the brute-force
+        # protection and the logs need the real IP. (LAN/tailnet clients
+        # connect directly and aren't affected.)
+        trusted_proxies = [ "127.0.0.1" "::1" ];
+        forwarded_for_headers = [ "HTTP_CF_CONNECTING_IP" ];
       };
       extraApps = lib.genAttrs cfg.apps (a: nc.package.packages.apps.${a})
         // lib.optionalAttrs oo.enable { inherit (nc.package.packages.apps) onlyoffice; };
@@ -130,6 +137,17 @@ in
           export OC_PASS
           $occ user:add --password-from-env --group admin ${cfg.adminUser}
         '';
+      };
+
+      # Web uploads in 50 MB chunks: Cloudflare (free plan) rejects request
+      # bodies over 100 MB, and Nextcloud's default chunk is 100 MiB (just over).
+      nextcloud-upload-chunks = {
+        description = "Nextcloud: upload chunk size below Cloudflare's 100 MB limit";
+        after = [ "nextcloud-setup.service" ];
+        requires = [ "nextcloud-setup.service" ];
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig = { Type = "oneshot"; RemainAfterExit = true; };
+        script = "${nc.occ}/bin/nextcloud-occ config:app:set files max_chunk_size --value=52428800 >/dev/null";
       };
 
       # ONLYOFFICE app settings (stored in Nextcloud's database, so set by occ)

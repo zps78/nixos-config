@@ -44,6 +44,17 @@ in
       description = "Web UI port.";
     };
 
+    rewrites = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      example = { "cloud.example.com" = "192.168.1.10"; };
+      description = ''
+        DNS rewrites (domain -> address): split DNS for services that are
+        public through the Cloudflare tunnel, so LAN + tailnet clients go
+        straight to the server instead of round-tripping via Cloudflare.
+      '';
+    };
+
     routerAddress = lib.mkOption {
       type = lib.types.str;
       default = "192.168.1.1";
@@ -130,6 +141,7 @@ in
         filtering = {
           protection_enabled = true;
           filtering_enabled = true;
+          rewrites = lib.mapAttrsToList (domain: answer: { inherit domain answer; enabled = true; }) cfg.rewrites;
         };
 
         # Blocklists. The Pi-hole's Pyenb aggregate (4.5M rules, ~94% of
