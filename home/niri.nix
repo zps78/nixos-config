@@ -202,9 +202,9 @@ in
             idle = {
               behavior_order = [ "lock" "screen-off" "suspend" ];
               behavior = {
-                lock         = { timeout = 300;  action = "lock";             enabled = true; };
-                "screen-off" = { timeout = 600;  action = "screen_off";       enabled = true; };
-                suspend      = { timeout = 1800; action = "lock_and_suspend"; enabled = true; };
+                lock         = { timeout = 600;  action = "lock";             enabled = true; };   # 10 min (was 5, doubled 2026-12-03)
+                "screen-off" = { timeout = 1200; action = "screen_off";       enabled = true; };   # 20 min
+                suspend      = { timeout = 3600; action = "lock_and_suspend"; enabled = true; };   # 60 min
               };
             };
           });
