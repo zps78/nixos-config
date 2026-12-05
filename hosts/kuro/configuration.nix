@@ -136,6 +136,14 @@
 #
 # ];
 
+  # Intel AX211 Wi-Fi: the firmware crashed repeatedly (NMI_INTERRUPT_LMAC_FATAL,
+  # 2026-11-26..12-01; a crash loop on 11-30 needed two reboots, once a
+  # full power-off). Power saving off - the usual trigger. Costs some battery.
+  boot.extraModprobeConfig                       = ''
+    options iwlwifi power_save=0
+    options iwlmvm power_scheme=1
+  '';
+
   # System state version
   system.stateVersion                            = "25.11";
 }
