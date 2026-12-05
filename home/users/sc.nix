@@ -73,6 +73,7 @@
     # media editing
     ardour.enable                                = true;             # Multi-track hard disk recording software
     audacity.enable                              = true;             # Sound editor with graphical UI
+    guitar.enable                                = true;             # Guitar through the computer: Scarlett control, Guitarix, amp-sim plug-ins
     easyeffects.enable                           = true;             # System-wide audio effects (EQ, compressor, limiter)
     handbrake.enable                             = true;             # Tool for converting video files and ripping DVDs
     losslesscut.enable                           = true;             # Swiss army knife of lossless video/audio editing

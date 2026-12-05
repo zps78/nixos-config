@@ -7,6 +7,7 @@
   imports = [
     ./ardour.nix
     ./audacity.nix
+    ./guitar.nix
     ./bambu-studio.nix
     ./blender.nix
     ./bookmap
