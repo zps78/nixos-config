@@ -640,6 +640,11 @@ in
       }
       {
         Documents = [
+          { Nextcloud = {
+              href = "https://cloud.jpc.onl"; icon = "nextcloud.png";
+              description = "Files, calendar, contacts, Deck, Office (public, 2FA)";
+              siteMonitor = "https://cloud.jpc.onl/status.php";   # split DNS: straight to kraken
+          }; }
           { Files = {
               href = "http://${lanIp}:8095"; icon = "filebrowser-quantum.png";
               description = "FileBrowser Quantum - files, uploads, share links (files.jpc.onl)";
@@ -718,13 +723,13 @@ in
         ];
       }
       {
-        # VPN test (myServices.vpnTorrent) - not the live download client yet.
+        # The download client (myServices.vpnTorrent), inside the airvpn namespace.
         # Homepage runs on the host, so it reaches qBittorrent at the
         # namespace's own address (192.168.15.1), not through the LAN mapping.
         Downloads = [
           { qBittorrent = {
               href = "http://${lanIp}:8181"; icon = "qbittorrent.png";
-              description = "Behind AirVPN (test)";
+              description = "Downloads, behind AirVPN";
               siteMonitor = "http://192.168.15.1:8181";
               widget = {
                 type = "qbittorrent";

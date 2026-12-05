@@ -423,8 +423,8 @@ in
               description = "Plex media requests (behind Cloudflare Access)"; siteMonitor = "http://127.0.0.1:5055";
           }; }
           { LibreSeerr = {
-              href = "http://192.168.1.10:12030"; icon = "https://raw.githubusercontent.com/zamnzim/Libreseerr/main/branding/LibreseerrLogo.png";
-              description = "Book/audiobook requests (for LazyLibrarian)"; siteMonitor = "http://127.0.0.1:12030";
+              href = "https://libreseerr.jpc.onl"; icon = "https://raw.githubusercontent.com/zamnzim/Libreseerr/main/branding/LibreseerrLogo.png";
+              description = "Book/audiobook requests for LazyLibrarian (behind Cloudflare Access)"; siteMonitor = "http://127.0.0.1:12030";
           }; }
           { "Calibre-Web" = {
               href = "http://192.168.1.10:12020"; icon = "calibre-web.svg";
