@@ -5,6 +5,11 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
+    # Only for security fixes that nixos-unstable doesn't have yet (see the
+    # overlay in mkHost). 2026-12-08: Tailscale TS-2026-019 needs >= 1.106.3,
+    # unstable had 1.104.7.
+    nixpkgs-master.url = "github:NixOS/nixpkgs/master";
+
     firefox-addons = {
       url = "gitlab:rycee/nur-expressions?dir=pkgs/firefox-addons";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -117,6 +122,19 @@
               {
                 nixpkgs.hostPlatform = system;
                 nixpkgs.config.allowUnfree = true;
+
+                # Tailscale from nixpkgs master while nixos-unstable is older
+                # than the security fix (TS-2026-019: >= 1.106.3). Switches
+                # itself off once unstable catches up - then delete this and
+                # the nixpkgs-master input.
+                nixpkgs.overlays = [
+                  (final: prev: {
+                    tailscale =
+                      if nixpkgs.lib.versionOlder prev.tailscale.version "1.106.3"
+                      then inputs.nixpkgs-master.legacyPackages.${system}.tailscale
+                      else prev.tailscale;
+                  })
+                ];
 
                 home-manager.useGlobalPkgs = true;
                 home-manager.useUserPackages = true;

@@ -13,7 +13,11 @@ let
   # discovery = disable: use only the pinned device below - no mDNS/WSD
   # probing, and no chance of a duplicate entry if the scanner ever starts
   # advertising eSCL over mDNS.
-  airscanConf = pkgs.writeTextFile {
+  #
+  # saneBackendNames = [ ]: nixpkgs (since 2026-12) requires every
+  # extraBackends entry to name the backends it provides; this one only
+  # configures sane-airscan's backend, it provides none of its own.
+  airscanConf = (pkgs.writeTextFile {
     name = "airscan-conf-brother-ads-4300n";
     destination = "/etc/sane.d/airscan.conf";
     text = ''
@@ -23,7 +27,7 @@ let
       [options]
       discovery = disable
     '';
-  };
+  }).overrideAttrs (old: { passthru = (old.passthru or { }) // { saneBackendNames = [ ]; }; });
 in
 {
   options.myServices.brother-ads-4300n.enable =
