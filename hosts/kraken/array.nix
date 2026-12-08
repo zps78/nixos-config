@@ -34,6 +34,9 @@ in
   systemd.tmpfiles.rules = [ "d /var/lib/snapraid 0755 root root -" ]
     ++ map (d: "d /mnt/scratch/${d} 0775 media users -") [
       "torrents" "torrents/incomplete" "torrents/complete" "usenet"
+      # Calibre-Web-Automated's ingest (= LazyLibrarian's e-book folder);
+      # CWA imports into the library on the array and empties it
+      "books-ingest"
       # HandBrakeCLI work area (myFeatures.media-tools): sources in watch/,
       # results in output/ - re-encodes on the SSD, not the array
       "handbrake" "handbrake/watch" "handbrake/output"

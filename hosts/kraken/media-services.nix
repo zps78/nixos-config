@@ -125,18 +125,9 @@ let
     prowlarr = "Prowlarr"; bazarr = "Bazarr"; lazylibrarian = "LazyLibrarian";
     byparr = "Byparr"; ytdl = "YouTube-DL";
   };
-
-  # qBittorrent AutoRun (karma's /config/scripts/route-epub.sh): $1 =
-  # category, $2 = content path, as qBittorrent sees them
-  routeEpub = pkgs.writeShellScript "route-epub" ''
-    PATH=${lib.makeBinPath [ pkgs.findutils pkgs.coreutils ]}
-    [ "$1" = lazylibrarian ] || exit 0
-    has_audio=$(find "$2" -type f \( -iname '*.mp3' -o -iname '*.m4b' -o -iname '*.m4a' \) 2>/dev/null | head -1)
-    has_ebook=$(find "$2" -type f \( -iname '*.epub' -o -iname '*.mobi' \) 2>/dev/null | head -1)
-    if [ -n "$has_audio" ] && [ -n "$has_ebook" ]; then
-      find "$2" -type f \( -iname '*.epub' -o -iname '*.mobi' \) -exec cp -n {} /ebook-ingest/ \;
-    fi
-  '';
+  # (karma's qBittorrent AutoRun route-epub.sh - e-books out of mixed
+  # LazyLibrarian downloads into CWA's ingest - dropped 2026-12-08:
+  # LazyLibrarian imports both the e-book and the audiobook itself)
 in
 {
   # ── storage (move day) ──────────────────────────────────────────────
@@ -249,13 +240,6 @@ in
           AuthSubnetWhitelist = "192.168.1.0/24, 100.64.0.0/10";
         };
       };
-      # karma's AutoRun: LazyLibrarian downloads with an audiobook AND an
-      # e-book -> copy the e-books to Calibre-Web-Automated's ingest folder
-      # (/ebook-ingest, a BindPath below). Quotes escaped like karma's conf.
-      AutoRun = {
-        enabled = true;
-        program = ''${routeEpub} \"%L\" \"%F\"'';
-      };
     };
   };
 
@@ -310,7 +294,7 @@ in
       autoStart = arrayInstalled;
       environment = lsio;
       volumes = [ "${appdata}/calibre-web-automated:/config" "${media}/media/books:/calibre-library"
-                  "${media}/media/books-ingest:/cwa-book-ingest" ];
+                  "/mnt/scratch/books-ingest:/cwa-book-ingest" ];   # ingest on the SSD: no array spin-up per import
       ports = [ "12020:8083" ];
     };
     # audiobookshelf: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
@@ -390,7 +374,7 @@ in
       image = "lscr.io/linuxserver/lazylibrarian:latest"; pull = "newer";
       environment = lsio;
       volumes = [ "${appdata}/lazylibrarian:/config" "${media}/media/audiobooks:/audiobooks"
-                  "${media}/media/books-ingest:/ebook-ingest"
+                  "/mnt/scratch/books-ingest:/ebook-ingest"   # e-books -> CWA's ingest
                   "/mnt/scratch/usenet:/data/usenet" "/mnt/scratch:/scratch" ];
     };
     ytdl = inVpn {
@@ -495,7 +479,6 @@ in
         unitConfig.RequiresMountsFor = [ media "/mnt/scratch" ];
         serviceConfig.BindPaths = [
           "/mnt/scratch:/scratch"                        # downloads (same path in the arrs - no mapping needed; karma's /torrents dropped 2026-12)
-          "${media}/media/books-ingest:/ebook-ingest"
         ];
         serviceConfig.UMask = lib.mkForce "0022";
       };
