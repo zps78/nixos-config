@@ -29,6 +29,7 @@ in
 {
   imports = [
     ./hardware-configuration.nix
+    ./container-updates.nix        # containers follow :latest; weekly pull + restart
     ./media-services.nix           # Plex + download group from karma (containers + firewall/NFS/Homepage; native apps: native-arrs.nix)
     ./array.nix                    # scratch SSD, SnapRAID parity, media scrubs
     ./arr-scripts.nix              # karma's User Scripts: backlog search, Sonarr "()" folders

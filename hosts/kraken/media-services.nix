@@ -7,6 +7,9 @@
 # App data: /srv/appdata/<app> (in /srv/appdata/karma/<app> until 2026-12;
 # moved out so nothing in use looks like a leftover backup).
 #
+# Images follow their normal tags with pull = "newer" since 2026-12-08
+# (container-updates.nix); on move day they were pinned 1:1 to karma's.
+#
 # History - MOVE DAY, 1:1: karma's Plex and download group as Podman containers with
 # the same images (pinned to the digests karma ran), the same container
 # paths and the same uid/gid (99:100 = media:users), so no app setting
@@ -278,7 +281,7 @@ in
     # config file - all env, the Plex token from agenix
     # (PLEX_TOKEN=<token>, secrets/plex-auto-languages.age)
     plex-auto-languages = {
-      image = "docker.io/journeyover/plex-auto-languages@sha256:51224217f7a036e93ba0153d1c03d54b174d0fd9099f3e8873ee702b28bac23f";
+      image = "docker.io/journeyover/plex-auto-languages:latest"; pull = "newer";
       autoStart = arrayInstalled;
       environment = {
         PLEX_URL = "http://127.0.0.1:32400";             # host network, same box as Plex
@@ -295,7 +298,7 @@ in
     # ── the rest, on Podman's default network (same host ports as karma) ──
     # tautulli: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
     kometa = {
-      image = "docker.io/kometateam/kometa@sha256:4e45d12ca8cb21b5a47a25917542dbb305fc0c76a366bc692ae9490da35d168d";
+      image = "docker.io/kometateam/kometa:latest"; pull = "newer";
       autoStart = arrayInstalled;
       environment = { KOMETA_TIME = "03:00"; LOW_PRIORITY = "True"; TZ = config.time.timeZone; };
       # (its Plex token is in its own config.yml, copied with the appdata)
@@ -303,7 +306,7 @@ in
     };
     # seerr: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
     calibre-web-automated = {
-      image = "docker.io/crocodilestick/calibre-web-automated@sha256:5e00373854247750cc3e4479b492ae09293ff5e06ed10177f226634d97888679";
+      image = "docker.io/crocodilestick/calibre-web-automated:latest"; pull = "newer";
       autoStart = arrayInstalled;
       environment = lsio;
       volumes = [ "${appdata}/calibre-web-automated:/config" "${media}/media/books:/calibre-library"
@@ -312,14 +315,14 @@ in
     };
     # audiobookshelf: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
     libreseerr = {
-      image = "ghcr.io/zamnzim/libreseerr@sha256:820134e44279c964ddf54090ab45b444a28e7f562256baaadf20fffaf36911f3";
+      image = "ghcr.io/zamnzim/libreseerr:latest"; pull = "newer";
       autoStart = arrayInstalled;
       environment = lsio;
       volumes = [ "${appdata}/libreseerr:/app/data" ];
       ports = [ "12030:5000" ];
     };
     threadfin = {
-      image = "docker.io/fyb3roptik/threadfin@sha256:5b370c9b7f5fc89d32ea0a4286e3fb07de630f63a7b11f2c5a7be07dc7b900a5";
+      image = "docker.io/fyb3roptik/threadfin:latest"; pull = "newer";
       autoStart = arrayInstalled;
       environment = { PUID = "1001"; TZ = "Europe/London"; };          # as on karma
       volumes = [ "${appdata}/threadfin/config:/home/threadfin/conf" "${appdata}/threadfin/temp:/tmp/threadfin" ];
@@ -327,14 +330,14 @@ in
       extraOptions = [ "--device=nvidia.com/gpu=all" ];
     };
     epg = {
-      image = "ghcr.io/iptv-org/epg@sha256:f03b79e0e6e27d94e5234bd38a33fe4fc53234b12c73ad8bfd304a6f1eef8492";
+      image = "ghcr.io/iptv-org/epg:master"; pull = "newer";   # this image has no "latest" tag
       autoStart = arrayInstalled;
       environment = { RUN_AT_STARTUP = "true"; TZ = config.time.timeZone; };
       volumes = [ "${appdata}/epg:/epg/public" ];
       ports = [ "8060:3000" ];
     };
     fr24feed = {
-      image = "docker.io/thomx/fr24feed-piaware@sha256:49c1f06aa1a6b7c49b400810259b894e63ca34d79717aaa4d8aa31269aa4d022";
+      image = "docker.io/thomx/fr24feed-piaware:latest"; pull = "newer";
       autoStart = arrayInstalled;
       environment = {
         SERVICE_ENABLE_FR24FEED = "true"; SERVICE_ENABLE_DUMP1090 = "true"; SERVICE_ENABLE_HTTP = "true";
@@ -357,18 +360,18 @@ in
     # sabnzbd: native once secrets/sabnzbd-secrets.age exists (native-arrs.nix)
   } // lib.optionalAttrs (!sabnzbdNative) {
     sabnzbd = inVpn {
-      image = "lscr.io/linuxserver/sabnzbd@sha256:d225bbab93f54784c115a3b1d89711e469b1969c9f32aa6ebb11fb03b5804431";
+      image = "lscr.io/linuxserver/sabnzbd:latest"; pull = "newer";
       environment = lsio;
       volumes = [ "${appdata}/sabnzbd:/config" "/mnt/scratch/usenet:/data/usenet" ];   # usenet on the scratch SSD
     };
   } // {
     prowlarr = inVpn {
-      image = "lscr.io/linuxserver/prowlarr@sha256:2806c9b763810589c42157730d547c293639e55c7610e9f5069314854639ec48";
+      image = "lscr.io/linuxserver/prowlarr:latest"; pull = "newer";
       environment = lsio;
       volumes = [ "${appdata}/prowlarr:/config" ];
     };
     byparr = let c = inVpn {
-      image = "ghcr.io/thephaseless/byparr@sha256:c66fa161187b8fa527bfad7eefa2647ea1c553f77df68cbffd6fe83366d1787b";
+      image = "ghcr.io/thephaseless/byparr:latest"; pull = "newer";
       # squid home-proxy (1337x via the home IP), now home-proxy below,
       # reached on the VPN bridge's host side
       environment = { PORT = "8191"; HOST = "0.0.0.0"; BROWSER_LOCALE = "en-US"; TZ = config.time.timeZone;
@@ -384,14 +387,14 @@ in
     # radarr, lidarr: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
     # bazarr: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
     lazylibrarian = inVpn {
-      image = "lscr.io/linuxserver/lazylibrarian@sha256:aae834d6f933cd6339b19f23c42f7d154b8eff8bd5b31f6705e5e605f0bd0170";
+      image = "lscr.io/linuxserver/lazylibrarian:latest"; pull = "newer";
       environment = lsio;
       volumes = [ "${appdata}/lazylibrarian:/config" "${media}/media/audiobooks:/audiobooks"
                   "${media}/media/books-ingest:/ebook-ingest"
                   "/mnt/scratch/usenet:/data/usenet" "/mnt/scratch:/scratch" ];
     };
     ytdl = inVpn {
-      image = "docker.io/voc0der/ytdl-material@sha256:539537413dce9279a5b9ee030320eb22792a2f20673d1f566a6521b9becf124b";
+      image = "docker.io/voc0der/ytdl-material:latest"; pull = "newer";
       environment = { ytdl_use_local_db = "true"; write_ytdl_config = "true"; UID = "1000"; GID = "1000"; TZ = config.time.timeZone; };
       volumes = [ "${appdata}/youtubedl-material:/app/appdata" "${media}/youtube-dl/audio:/app/audio"
                   "${media}/youtube-dl/subscriptions:/app/subscriptions" "${media}/youtube-dl/video:/app/video" ];

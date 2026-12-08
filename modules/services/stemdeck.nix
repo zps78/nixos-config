@@ -29,10 +29,9 @@ in
 
     image = lib.mkOption {
       type = lib.types.str;
-      # pinned to the version karma ran at the move (2026-11-26); update
-      # deliberately: docker pull ghcr.io/stemdeckapp/stemdeck:latest and
-      # take its RepoDigest
-      default = "ghcr.io/stemdeckapp/stemdeck@sha256:01cb2d129c1d0f3cfc5b9d93c5a51bc776c6a53158fb0ec00b0d9b50cb744904";
+      # follows :latest (pull = "newer" below: a newer image on every start);
+      # pin a digest here (image@sha256:...) to hold a version
+      default = "ghcr.io/stemdeckapp/stemdeck:latest";
     };
 
     port = lib.mkOption { type = lib.types.port; default = 8010; };
@@ -60,6 +59,7 @@ in
 
     virtualisation.oci-containers.containers.stemdeck = {
       image = cfg.image;
+      pull = "newer";
       ports = map (a: "${a}:${toString cfg.port}:8000") cfg.listenAddresses;
       volumes = [
         "${cfg.dataDir}/cache:/cache"
