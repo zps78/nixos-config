@@ -421,7 +421,8 @@ in
     # from nixpkgs, not the web app store (2026-12-02)
     apps                                         = [ "calendar" "contacts" "tasks" "notes" "deck" "cookbook" "integration_paperless" "previewgenerator"
                                                      "twofactor_webauthn"     # passkeys/security keys as 2FA (TOTP is built in)
-                                                     "pantry" ];              # household shopping lists (+ Android/iOS apps)
+                                                     "pantry"                 # household shopping lists (+ Android/iOS apps)
+                                                     "tables" "maps" ];
   };
 
   # StemDeck (moved from karma 2026-11-26): stem separation on the GPU.
