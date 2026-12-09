@@ -423,7 +423,8 @@ in
     apps                                         = [ "calendar" "contacts" "tasks" "notes" "deck" "cookbook" "integration_paperless" "previewgenerator"
                                                      "twofactor_webauthn"     # passkeys/security keys as 2FA (TOTP is built in)
                                                      "pantry"                 # household shopping lists (+ Android/iOS apps)
-                                                     "tables" "maps" ];
+                                                     "tables" "maps"
+                                                     "news" ];                # RSS/Atom reader (+ Android apps, e.g. Nextcloud News)
   };
 
   # StemDeck (moved from karma 2026-11-26): stem separation on the GPU.

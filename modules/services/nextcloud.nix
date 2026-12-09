@@ -80,6 +80,7 @@ in
       settings = {
         default_phone_region = cfg.phoneRegion;
         maintenance_window_start = 2;              # 02:00-06:00 UTC for heavy background jobs
+        serverid = 1;                              # single server; silences the "server ID" setup check
         overwriteprotocol = "https";
         # the ONLYOFFICE app talks to the Document Server on this machine
         allow_local_remote_servers = true;
