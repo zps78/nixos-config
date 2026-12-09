@@ -60,7 +60,7 @@
     # Model + background colour (instead of white on #333333): rendered by Noctalia from
     # the theme (primary + terminal background) into ~/.config/f3d/config.d/90_color.json -
     # see dotfiles/noctalia/templates.toml (f3d_color). Not a Home Manager
-    # file, so Noctalia can rewrite it. The viewer only; thumbnails use the
-    # separate "thumbnail" config.
+    # file, so Noctalia can rewrite it. Thumbnails too: same template into
+    # ~/.config/f3d/thumbnail.d/ (f3d_thumbnail_color).
   };
 }
