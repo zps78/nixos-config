@@ -375,6 +375,10 @@ in
       environment = lsio;
       volumes = [ "${appdata}/lazylibrarian:/config" "${media}/media/audiobooks:/audiobooks"
                   "/mnt/scratch/books-ingest:/ebook-ingest"   # e-books -> CWA's ingest
+                  # CWA's Calibre library, read-only: only so a library scan
+                  # (forceLibraryScan dir=/calibre) can mark owned e-books Open;
+                  # CWA alone writes there
+                  "${media}/media/books:/calibre:ro"
                   "/mnt/scratch/usenet:/data/usenet" "/mnt/scratch:/scratch" ];
     };
     ytdl = inVpn {
