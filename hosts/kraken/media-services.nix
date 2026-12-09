@@ -487,5 +487,25 @@ in
         serviceConfig.UMask = lib.mkForce "0022";
       };
     })
+    # LazyLibrarian drops a .opf + cover .jpg next to every e-book it hands to
+    # CWA's ingest; CWA takes only the book and leaves those behind. Sweep
+    # them (and the empty Author/Title folders) once they're 30+ min old.
+    (lib.mkIf arrayInstalled {
+      books-ingest-cleanup = {
+        description = "Remove LazyLibrarian leftovers (.opf/.jpg) from CWA's ingest folder";
+        unitConfig.RequiresMountsFor = [ "/mnt/scratch" ];
+        serviceConfig = { Type = "oneshot"; User = "media"; Group = "users"; };
+        script = ''
+          d=/mnt/scratch/books-ingest
+          ${pkgs.findutils}/bin/find "$d" -mindepth 2 -type f \( -name '*.opf' -o -name '*.jpg' \) -mmin +30 -delete
+          ${pkgs.findutils}/bin/find "$d" -mindepth 1 -type d -empty -mmin +30 -delete
+        '';
+      };
+    })
   ];
+
+  systemd.timers.books-ingest-cleanup = lib.mkIf arrayInstalled {
+    wantedBy = [ "timers.target" ];
+    timerConfig = { OnCalendar = "hourly"; RandomizedDelaySec = "5m"; };
+  };
 }
