@@ -438,6 +438,7 @@ in
 
     "noctalia/templates.toml".source              = ../dotfiles/noctalia/templates.toml;
     "noctalia/templates/oh-my-posh.json".source   = ../dotfiles/noctalia/templates/oh-my-posh.json;
+    "noctalia/templates/f3d-color.json".source    = ../dotfiles/noctalia/templates/f3d-color.json;
 
     # Zen Browser templates, pinned from github:noctalia-dev/community-templates
     # (zen-browser/) - bump the rev and both hashes together.

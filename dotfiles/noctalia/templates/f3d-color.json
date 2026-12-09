@@ -1,0 +1,8 @@
+[
+  {
+    "options": {
+      "color": "{{ colors.primary.default.hex }}",
+      "background-color": "{{ colors.terminal_background.default.hex }}"
+    }
+  }
+]
