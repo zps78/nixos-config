@@ -80,11 +80,3 @@ output_path = "$XDG_CACHE_HOME/noctalia/zen-browser/zen-userContent.css"
 [theme.templates.user.f3d_color]
 input_path = "templates/f3d-color.json"
 output_path = "$XDG_CONFIG_HOME/f3d/config.d/90_color.json"
-
-# Same colours for f3d's file-manager thumbnails (its "thumbnail" config
-# reads user thumbnail.d on top of the shipped one). Already-cached
-# thumbnails keep the old colours until ~/.cache/thumbnails is cleared.
-# 3mf thumbnails are the slicer's embedded preview, not rendered by f3d.
-[theme.templates.user.f3d_thumbnail_color]
-input_path = "templates/f3d-color.json"
-output_path = "$XDG_CONFIG_HOME/f3d/thumbnail.d/90_color.json"

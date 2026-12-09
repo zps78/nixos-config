@@ -53,6 +53,15 @@
           sed -i 's/;model\/3mf$//' $out/share/thumbnailers/f3d-plugin-assimp.thumbnailer
           sed -i 's/--resolution=%s,%s %i/--resolution=%s,%s --no-background=false %i/' \
             $out/share/thumbnailers/*.thumbnailer
+          # Fixed thumbnail colours (the viewer's follow Noctalia, see below).
+          # Nautilus runs thumbnailers in a bubblewrap sandbox that only sees
+          # the Nix store, /run/current-system and /usr - not ~/.config - so a
+          # theme-rendered user thumbnail.d is never read. Shipped config.d
+          # entries are; 90_ sorts after f3d's own 05_all/10_*. Values = the
+          # Noctalia primary / terminal background as of 2026-12-09.
+          cat > $out/share/f3d/configs/thumbnail.d/90_color.json <<'EOF'
+          [ { "options": { "color": "#6799e4", "background-color": "#171d26" } } ]
+          EOF
         '';
       }))
     ];
@@ -60,7 +69,7 @@
     # Model + background colour (instead of white on #333333): rendered by Noctalia from
     # the theme (primary + terminal background) into ~/.config/f3d/config.d/90_color.json -
     # see dotfiles/noctalia/templates.toml (f3d_color). Not a Home Manager
-    # file, so Noctalia can rewrite it. Thumbnails too: same template into
-    # ~/.config/f3d/thumbnail.d/ (f3d_thumbnail_color).
+    # file, so Noctalia can rewrite it. The viewer only; thumbnails get fixed
+    # colours in postInstall above (sandbox can't read ~/.config).
   };
 }
