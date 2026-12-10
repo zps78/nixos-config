@@ -80,3 +80,11 @@ window-rule {
     min-height 200
     min-width 200
 }
+
+// ONLYOFFICE draws its own frame with a wide transparent shadow margin
+// (ignores prefer-no-csd); niri's focus ring is filled in behind windows,
+// so that margin showed up as a thick accent-coloured frame.
+window-rule {
+    match app-id="^ONLYOFFICE$"
+    draw-border-with-background false
+}
