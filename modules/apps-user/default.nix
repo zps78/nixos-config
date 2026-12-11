@@ -41,6 +41,7 @@
     ./pdfarranger.nix
     ./plex.nix
     ./plex-tui.nix
+    ./proton-bridge.nix
     ./proton-pass.nix
     ./remmina.nix
     ./sierrachart.nix

@@ -1,5 +1,5 @@
 # ../../hosts/kuro/configuration.nix
-{ pkgs, ... }:
+{ lib, pkgs, ... }:
 
 {
   # Import modules
@@ -96,6 +96,8 @@
   # Per-host app toggles for zp (the shared list lives in home/users/zp.nix)
   home-manager.users.zp.myApps = {
     nextcloud-client.enable                      = true;                       # sync with kraken's cloud.jpc.onl
+    proton-bridge.enable                         = true;                       # local IMAP/SMTP for Proton Mail (for Thunderbird)
+    thunderbird.enable                           = lib.mkForce true;           # off in the shared list; mail + Nextcloud contacts (CardDAV)
   };
 
   # Users
