@@ -58,7 +58,12 @@ in
     # downloads and work folders change all the time and are re-downloadable
     # (they also made the first sync warn about files changing under it)
     exclude = [ "*.unrecoverable" "/lost+found/" ".Trash-*/" "*.!qB" "*.part" "/.zfs/"
-                "/youtube-dl/" ];  # the ytdl container's live folder (karma's torrents, usenet, unmanic... gone 2026-12-02)
+                "/youtube-dl/"     # the ytdl container's live folder (karma's torrents, usenet, unmanic... gone 2026-12-02)
+                # SQLite's live side files (Calibre's metadata.db in media/books):
+                # the WAL shrinks to 0 bytes on checkpoint, and SnapRAID refuses
+                # to sync a file that went to zero size (2026-12-11 failure).
+                # The data is in the .db itself once checkpointed.
+                "*.db-wal" "*.db-shm" "*.db-journal" ];
     sync.interval = "01:00";                                     # daily
     scrub = { interval = "Mon *-*-* 02:00:00"; plan = 8; olderThan = 10; };   # weekly, 8% of the oldest
   };
