@@ -46,23 +46,6 @@ let
     done
     echo "SimHub window didn't appear" >&2
   '';
-
-  # The dummy plug runs 1920x1280 (3:2, kuro's screen - niri/output.kdl). A
-  # 16:9 client (1080p) then got that picture letterboxed. Sunshine hands each
-  # app's prep-cmd the client's size: switch the plug to it on start (a mode
-  # from its EDID if there is one, else a custom mode - i915 + the passive plug
-  # take those), back to the configured mode on quit. 60 Hz (the plug), and
-  # nothing above 2560x1600 (UHD 630 encode budget) - those keep 1920x1280.
-  streamMode = pkgs.writeShellScript "kimi-stream-mode" ''
-    out=HDMI-A-2
-    w=''${SUNSHINE_CLIENT_WIDTH:-0} h=''${SUNSHINE_CLIENT_HEIGHT:-0}
-    if [ "$1" = restore ] || [ "$w" -le 0 ] || [ "$h" -le 0 ] || [ "$w" -gt 2560 ] || [ "$h" -gt 1600 ]; then
-      exec ${niri} msg output $out custom-mode 1920x1280@60
-    fi
-    ${niri} msg output $out mode "''${w}x''${h}@60" 2>/dev/null \
-      || ${niri} msg output $out custom-mode "''${w}x''${h}@60"
-  '';
-  modePrep = [ { do = "${streamMode} client"; undo = "${streamMode} restore"; } ];
 in
 {
   # GT7 telemetry: SimHub asks the PS5 (192.168.1.5, port 33739) and the PS5
@@ -88,7 +71,7 @@ in
   };
 
   services.sunshine.applications.apps = [
-    { name = "Desktop"; image-path = "desktop.png"; prep-cmd = modePrep; }
-    { name = "SimHub"; image-path = "${tile}"; detached = [ "${launch}" ]; prep-cmd = modePrep; }
+    { name = "Desktop"; image-path = "desktop.png"; }
+    { name = "SimHub"; image-path = "${tile}"; detached = [ "${launch}" ]; }
   ];
 }
