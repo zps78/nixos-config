@@ -84,6 +84,11 @@ lib.mkMerge [
         StateDirectory = lib.mkForce [ ];
         ExecStart = lib.mkForce "${lib.getExe pkg} -nobrowser -data=${dir}";
         BindPaths = [ "${dir}:/config" ];
+        # Prowlarr sends everything through its global proxy (squid); .NET's
+        # WebProxy bypass check registers for network changes over netlink,
+        # which the module's sandbox blocked ("Definition update failed:
+        # Address family not supported", 2026-12-12)
+        RestrictAddressFamilies = lib.mkForce [ "AF_INET" "AF_INET6" "AF_UNIX" "AF_NETLINK" ];
       };
     };
   })
