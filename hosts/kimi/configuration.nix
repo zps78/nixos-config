@@ -165,10 +165,10 @@
   # a replug). Name each by its hub port instead, and output-only: their
   # useless mic inputs were becoming the default source. Known so far
   # (pulse tests 2026-12-12): port 6.1 = the pedal base (L = left side,
-  # R = right side); port 6.2 = the hip shakers; port 6.3 = the BS-2 under the seat, LEFT channel only
+  # R = right side); port 6.2 = the hip shakers; port 6.4 = the shoulder shakers (L/R); port 6.3 = the BS-2 under the seat, LEFT channel only
   # (right unused).
   services.pipewire.wireplumber.extraConfig."51-kimi-shakers" = let
-    names = { "1" = "Shaker Pedals (L+R)"; "2" = "Shaker Hips (L+R)"; "3" = "Shaker Seat BS-2 (L)"; };
+    names = { "1" = "Shaker Pedals (L+R)"; "2" = "Shaker Hips (L+R)"; "3" = "Shaker Seat BS-2 (L)"; "4" = "Shaker Shoulders (L+R)"; };
     name = p: names.${toString p} or "Shaker amp ${toString p}";
   in {
     "monitor.alsa.rules" = map (p: {
