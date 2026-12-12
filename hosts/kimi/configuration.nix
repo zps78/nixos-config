@@ -5,6 +5,7 @@
   # Import modules
   imports = [
     ./hardware-configuration.nix
+    ./simhub.nix                                 # SimHub autostart + Moonlight app
     ../../modules/desktop
     ../../modules/apps-system
     ../../modules/hardware
