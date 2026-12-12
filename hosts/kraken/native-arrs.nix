@@ -231,6 +231,21 @@ lib.mkMerge [
       restartTriggers = [ (builtins.hashFile "sha256" sabnzbdSecret) ];
       unitConfig.RequiresMountsFor = [ appdata "/mnt/scratch" ];
       serviceConfig.BindPaths = [ "/mnt/scratch/usenet:/data/usenet" ];
+      # NZB grabs: Prowlarr hands out localhost:9696/N/download, which redirects
+      # usenet indexers to the indexer itself (Prowlarr refuses Redirect=off for
+      # usenet). From the VPN address NZBFinder's downloads failed ("URL Fetching
+      # failed", 2026-12-11) while Prowlarr's own searches - through squid, the
+      # home IP - worked. So SABnzbd's HTTP(S) goes out through squid as well.
+      # Only Python's URL fetching reads these; the news server (NNTP) stays on
+      # the VPN. Local hops (Prowlarr, the arrs) bypass the proxy.
+      environment = rec {
+        http_proxy = "http://192.168.15.5:3128";
+        https_proxy = http_proxy;
+        HTTP_PROXY = http_proxy;
+        HTTPS_PROXY = http_proxy;
+        no_proxy = "localhost,127.0.0.1,::1,192.168.15.1";
+        NO_PROXY = no_proxy;
+      };
     };
   })
 
