@@ -155,7 +155,25 @@
                                                    "audio"
                                                    "video"
                                                    "render"
+                                                   "dialout"                    # SimHub: the Arduino Nano Every (/dev/ttyACM0)
     ];
+  };
+
+  # Sim rig: 4 identical USB audio amps (bass shakers) on the USB hub,
+  # ports 6.1-6.4. They share one serial number, so PipeWire tells them
+  # apart only by probe order (".2", ".3"... suffixes that can swap after
+  # a replug). Name each by its hub port instead, and output-only: their
+  # useless mic inputs were becoming the default source.
+  services.pipewire.wireplumber.extraConfig."51-kimi-shakers" = {
+    "monitor.alsa.rules" = map (p: {
+      matches = [ { "device.bus-path" = "pci-0000:00:14.0-usb-0:6.${toString p}:1.0"; } ];
+      actions.update-props = {
+        "device.name" = "alsa_card.shaker-${toString p}";
+        "device.description" = "Shaker amp ${toString p}";
+        "device.nick" = "Shaker amp ${toString p}";
+        "device.profile" = "output:analog-stereo";
+      };
+    }) [ 1 2 3 4 ];
   };
 
   # Display manager - auto login
