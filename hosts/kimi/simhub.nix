@@ -48,6 +48,10 @@ let
   '';
 in
 {
+  # GT7 telemetry: SimHub asks the PS5 (192.168.1.5, port 33739) and the PS5
+  # streams UDP back to port 33740 - open it, or the data may be dropped
+  networking.firewall.allowedUDPPorts = [ 33740 ];
+
   home-manager.users.gt.systemd.user.services.simhub = {
     Unit = {
       Description = "SimHub (Wine)";
