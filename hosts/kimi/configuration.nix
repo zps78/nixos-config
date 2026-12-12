@@ -164,10 +164,11 @@
   # apart only by probe order (".2", ".3"... suffixes that can swap after
   # a replug). Name each by its hub port instead, and output-only: their
   # useless mic inputs were becoming the default source. Known so far
-  # (pulse test 2026-12-12): port 6.3 = the BS-2 under the seat, LEFT
-  # channel only (right unused).
+  # (pulse tests 2026-12-12): port 6.1 = the pedal base (L = left side,
+  # R = right side); port 6.3 = the BS-2 under the seat, LEFT channel only
+  # (right unused).
   services.pipewire.wireplumber.extraConfig."51-kimi-shakers" = let
-    names = { "3" = "Shaker Seat BS-2 (L)"; };
+    names = { "1" = "Shaker Pedals (L+R)"; "3" = "Shaker Seat BS-2 (L)"; };
     name = p: names.${toString p} or "Shaker amp ${toString p}";
   in {
     "monitor.alsa.rules" = map (p: {
