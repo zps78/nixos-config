@@ -124,6 +124,13 @@
     # though its startup encoder test passes. 1 = don't offer HEVC, so
     # clients use H.264. Revisit after a Sunshine/FFmpeg/iHD update.
     hevc_mode                                    = 1;
+    # VAAPI LP encoding runs constant-QP (default 28). A busy screen (SimHub's
+    # big grids) then gave 77-packet key frames, sent as one burst; the home
+    # router drops the tail of wired->Wi-Fi bursts above ~75 packets (iperf3:
+    # 40 = 0%, 80 = 1.5%, 120 = 21% lost), so Moonlight on kuro (Wi-Fi) never
+    # got a whole key frame and gave up after 10 s (2026-12-12). QP 34 ~ halves
+    # frame size; a bitrate setting does nothing in CQP mode.
+    qp                                           = 34;
     key_rightalt_to_key_win                      = "enabled";
     address_family                               = "both";
     min_log_level                                = "info";                     # sessions, input mode, errors (warning hid them)
