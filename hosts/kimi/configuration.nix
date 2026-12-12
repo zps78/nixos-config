@@ -163,14 +163,19 @@
   # ports 6.1-6.4. They share one serial number, so PipeWire tells them
   # apart only by probe order (".2", ".3"... suffixes that can swap after
   # a replug). Name each by its hub port instead, and output-only: their
-  # useless mic inputs were becoming the default source.
-  services.pipewire.wireplumber.extraConfig."51-kimi-shakers" = {
+  # useless mic inputs were becoming the default source. Known so far
+  # (pulse test 2026-12-12): port 6.3 = the BS-2 under the seat, LEFT
+  # channel only (right unused).
+  services.pipewire.wireplumber.extraConfig."51-kimi-shakers" = let
+    names = { "3" = "Shaker Seat BS-2 (L)"; };
+    name = p: names.${toString p} or "Shaker amp ${toString p}";
+  in {
     "monitor.alsa.rules" = map (p: {
       matches = [ { "device.bus-path" = "pci-0000:00:14.0-usb-0:6.${toString p}:1.0"; } ];
       actions.update-props = {
         "device.name" = "alsa_card.shaker-${toString p}";
-        "device.description" = "Shaker amp ${toString p}";
-        "device.nick" = "Shaker amp ${toString p}";
+        "device.description" = name p;
+        "device.nick" = name p;
         "device.profile" = "output:analog-stereo";
       };
     }) [ 1 2 3 4 ];
