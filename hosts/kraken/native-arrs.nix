@@ -17,7 +17,7 @@
 #     the Homepage tiles via media-services.nix's vpnPorts mapping
 # Rollback: drop the app from nativeVpnApps in media-services.nix and put
 # its container back (git history) - the data folder is the same.
-{ lib, pkgs, ... }:
+{ lib, pkgs, inputs, ... }:
 
 let
   appdata = "/srv/appdata";
@@ -53,6 +53,40 @@ lib.mkMerge [
   (app "sonarr" "${media}/media/tvshows:/tvshows")
   (app "radarr" "${media}/media/movies:/movies")
   (app "lidarr" "${media}/media/music:/music")
+
+  # ── Prowlarr (2026-12-12, 3.1.0.5799 = container). nixos-unstable still had
+  # 3.0.2 and servarr DB migrations are one-way, so the package comes from
+  # nixpkgs-master until unstable catches up (then this falls back by itself).
+  # The module runs it as a DynamicUser in /var/lib/prowlarr; here it is media
+  # in the container's data folder instead, like the other arrs. /config is
+  # bound too in case a setting still holds the container path (appData was
+  # /config). Custom definitions (AudioBook Bay) live in Definitions/Custom.
+  (let
+    master = inputs.nixpkgs-master.legacyPackages.${pkgs.stdenv.hostPlatform.system}.prowlarr;
+    pkg = if lib.versionOlder pkgs.prowlarr.version "3.1.0.5799" then master else pkgs.prowlarr;
+    dir = "${appdata}/prowlarr";
+  in {
+    services.prowlarr = {
+      enable = true;
+      package = pkg;
+      openFirewall = false;              # the namespace's port mapping does that
+    };
+    systemd.services.prowlarr = {
+      vpnConfinement = { enable = true; vpnNamespace = "airvpn"; };
+      after = [ "airvpn.service" ];
+      requires = [ "airvpn.service" ];
+      wantedBy = [ "airvpn.service" ];
+      unitConfig.RequiresMountsFor = lib.mkForce [ dir ];
+      serviceConfig = {
+        DynamicUser = lib.mkForce false;
+        User = "media";
+        Group = "users";
+        StateDirectory = lib.mkForce [ ];
+        ExecStart = lib.mkForce "${lib.getExe pkg} -nobrowser -data=${dir}";
+        BindPaths = [ "${dir}:/config" ];
+      };
+    };
+  })
 
   # ── Bazarr (2026-11-29, 1.6.2 = container). VPN namespace like the arrs
   # (talks to Sonarr/Radarr on localhost); its path mappings translate

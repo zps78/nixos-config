@@ -1,6 +1,6 @@
 # ../../hosts/kraken/media-services.nix
 #
-# The media apps that came from karma: what's still a container (Prowlarr,
+# The media apps that came from karma: what's still a container
 # Kometa, Calibre-Web-Automated, LibreSeerr, LazyLibrarian, Threadfin, ytdl,
 # fr24feed...), plus the shared pieces for the native ones (native-arrs.nix):
 # VPN port mapping, firewall, NFS exports, Homepage tiles.
@@ -61,7 +61,7 @@ let
   # keep their port mapping and Homepage tile here, but no container
   # SABnzbd only once its agenix secret exists (native-arrs.nix, same check)
   sabnzbdNative = builtins.pathExists ../../secrets/sabnzbd-secrets.age;
-  nativeVpnApps = [ "sonarr" "radarr" "lidarr" "bazarr" ] ++ lib.optional sabnzbdNative "sabnzbd";
+  nativeVpnApps = [ "sonarr" "radarr" "lidarr" "bazarr" "prowlarr" ] ++ lib.optional sabnzbdNative "sabnzbd";
   vpnContainers = lib.subtractLists nativeVpnApps (lib.attrNames vpnPorts);
 
   containerNames = [ "plex-auto-languages" ]   # plex: native (native-arrs.nix)
@@ -349,11 +349,7 @@ in
       volumes = [ "${appdata}/sabnzbd:/config" "/mnt/scratch/usenet:/data/usenet" ];   # usenet on the scratch SSD
     };
   } // {
-    prowlarr = inVpn {
-      image = "lscr.io/linuxserver/prowlarr:latest"; pull = "newer";
-      environment = lsio;
-      volumes = [ "${appdata}/prowlarr:/config" ];
-    };
+    # prowlarr: native since 2026-12-12 (native-arrs.nix)
     byparr = let c = inVpn {
       image = "ghcr.io/thephaseless/byparr:latest"; pull = "newer";
       # squid home-proxy (1337x via the home IP), now home-proxy below,
