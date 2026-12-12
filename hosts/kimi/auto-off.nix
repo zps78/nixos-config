@@ -1,7 +1,7 @@
 # ../../hosts/kimi/auto-off.nix
 #
 # kimi is the sim rig's appliance (SimHub for GT7 on the PS5): power it off
-# once the PS5 has been off / in rest mode for 15 minutes. Woken again by WoL
+# once the PS5 has been off / in rest mode for 10 minutes. Woken again by WoL
 # (kraken's wol-web) or the power button.
 #
 # PS5 state: the PlayStation discovery protocol (what Remote Play uses) -
@@ -11,12 +11,12 @@
 #
 # Never while a Moonlight stream is open or someone is logged in over SSH.
 # Booted without the PS5 ever coming on (e.g. just to change SimHub
-# settings): 1 hour from boot instead of 15 minutes.
+# settings): 1 hour from boot instead of 10 minutes.
 { pkgs, lib, ... }:
 
 let
   ps5 = "192.168.1.5";
-  idleMinutes = 15;
+  idleMinutes = 10;
   bootGraceMinutes = 60;
   state = "/run/kimi-auto-off";
 

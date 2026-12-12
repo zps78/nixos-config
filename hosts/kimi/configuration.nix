@@ -6,7 +6,7 @@
   imports = [
     ./hardware-configuration.nix
     ./simhub.nix                                 # SimHub autostart + Moonlight app
-    ./auto-off.nix                               # power off 15 min after the PS5 goes off/rest
+    ./auto-off.nix                               # power off 10 min after the PS5 goes off/rest
     ../../modules/desktop
     ../../modules/apps-system
     ../../modules/hardware
