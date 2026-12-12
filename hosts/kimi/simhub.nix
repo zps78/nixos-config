@@ -58,7 +58,7 @@ in
       Environment = [ "WINEPREFIX=${prefix}" ];
       # already running (opened from the launcher, or before a rebuild that
       # (re)starts this unit)? then skip instead of a second instance
-      ExecCondition = "${pkgs.runtimeShell} -c '! ${pkgs.procps}/bin/pgrep -f SimHubWPF.exe'";
+      ExecCondition = "${pkgs.runtimeShell} -c '! ${pkgs.procps}/bin/pgrep -f SimHubWP[F][.]exe'";   # [F]: don't match this command line itself
       ExecStart = "${wine}/bin/wine \"${exe}\"";
       Restart = "on-failure";
       RestartSec = 10;
