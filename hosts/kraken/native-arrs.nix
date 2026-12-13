@@ -323,4 +323,27 @@ lib.mkMerge [
       ] ++ map (d: "${media}/media/${d}:/${d}") [ "audiobooks" "podcasts" "blinkist" ];
     };
   }
+
+  # ── DNS inside the airvpn namespace (2026-12-13). VPN-Confinement binds the
+  # namespace's resolv.conf onto /etc/resolv.conf, but systemd follows the
+  # symlinks, so the bind lands on /run/systemd/resolve/stub-resolv.conf.
+  # resolved replaces that file (write + rename) whenever DNS config changes
+  # (Tailscale, links), which drops the bind in the service's mount namespace
+  # -> the service sees nameserver 127.0.0.53, unreachable in the namespace,
+  # and every lookup fails until it restarts (Radarr/Sonarr/Lidarr: all
+  # lookups failing since soon after the Dec 8 boot; NZB grabs from indexers
+  # and metadata died). Fix: cover the whole /run/systemd/resolve directory
+  # (never replaced) with our own, holding a copy of the namespace's
+  # resolv.conf - also hides resolved's varlink socket, so nss-resolve can't
+  # resolve through the host (outside the VPN).
+  {
+    systemd.services = lib.genAttrs
+      ([ "sonarr" "radarr" "lidarr" "bazarr" "prowlarr" ] ++ lib.optional sabnzbdNative "sabnzbd")
+      (_: { serviceConfig.BindReadOnlyPaths = [ "/run/airvpn-resolve:/run/systemd/resolve" ]; })
+      // {
+        airvpn.serviceConfig.ExecStartPost = [
+          "${pkgs.coreutils}/bin/install -D -m 0644 /etc/netns/airvpn/resolv.conf /run/airvpn-resolve/stub-resolv.conf"
+        ];
+      };
+  }
 ]
