@@ -106,6 +106,42 @@ in
   '';
   services.scrutiny.collector.settings.commands.metrics_smart_args = "--xall --json -n standby";
 
+  # The drives' own -S timer turned out unreliable: on 2026-12-13 all six
+  # Exos + the 2TB pair were spinning after 35+ min with zero I/O (and the
+  # lifetime Start_Stop_Count of ~250 in 41k hours says they never slept on
+  # karma either - Unraid spin-down was off there). So kraken does it itself,
+  # like Unraid/hd-idle: once a minute compare each disk's completed-I/O
+  # counter; unchanged for 30 min and not already in standby -> hdparm -y.
+  # (hdparm -C / -y and smartctl are passthrough commands - they don't count
+  # in /sys/block/*/stat, so the checks themselves don't reset the clock.)
+  systemd.services.disk-spindown = {
+    description = "Spin down idle array/parity disks (30 min without I/O)";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      PATH=${lib.makeBinPath [ pkgs.hdparm pkgs.coreutils pkgs.gawk pkgs.gnugrep ]}
+      idle=$((30 * 60))
+      st=/run/disk-spindown; mkdir -p $st
+      now=$(date +%s)
+      for dev in /dev/disk/by-id/ata-ST16000NM001G-* /dev/disk/by-id/ata-WDC_WD20EFRX-*; do
+        case "$dev" in *-part*) continue ;; esac
+        [ -e "$dev" ] || continue
+        k=$(basename "$(readlink -f "$dev")")
+        io=$(awk '{print $1 + $5}' /sys/block/$k/stat)
+        last=""; since=$now
+        [ -f $st/$k ] && read -r last since < $st/$k
+        if [ "$io" != "$last" ]; then echo "$io $now" > $st/$k; continue; fi
+        [ $((now - since)) -ge $idle ] || continue
+        hdparm -C "$dev" 2>/dev/null | grep -q standby && continue
+        echo "$k ($(basename "$dev" | cut -c1-30)) idle $(( (now - since) / 60 )) min - spinning down"
+        hdparm -y "$dev" >/dev/null
+      done
+    '';
+  };
+  systemd.timers.disk-spindown = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = { OnBootSec = "5min"; OnUnitActiveSec = "1min"; AccuracySec = "10s"; };
+  };
+
   # Storage tile on Homepage: one "Media array" line + its own scrub date
   myStorage.statusApi.arrayPools = disks;
 
