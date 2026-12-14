@@ -64,7 +64,7 @@ in
       RequiresMountsFor = [ dataDir ];
       StopWhenUnneeded = true;      # stops when strata-proxy exits (idle)
     };
-    serviceConfig.TimeoutStartSec = "10min";
+    # (start timeout: oci-containers sets 0 = none; strata-proxy's wait bounds it)
   };
 
   systemd.sockets.strata-proxy = {
