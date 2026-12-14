@@ -111,4 +111,64 @@ in
   };
 
   networking.firewall.interfaces.enp4s0.allowedTCPPorts = [ port ];   # tailscale0 is trusted already
+
+  # ── Nextcloud Assistant on Strata (2026-12-14) ──────────────────────────
+  # integration_openai (nixpkgs) is the OpenAI-compatible provider; the
+  # Assistant UI isn't in nixpkgs, so it comes from the app store, pinned.
+  # Nextcloud calls Strata from this machine (127.0.0.1:8091 - the same
+  # socket, so the model still starts on demand and stops after 30 min).
+  # Only text generation + translation: Strata has no image/speech models,
+  # and nothing here runs by itself (no background summaries).
+  myServices.nextcloud.apps = [ "integration_openai" ];
+  services.nextcloud.extraApps.assistant = pkgs.fetchNextcloudApp {
+    url = "https://github.com/nextcloud-releases/assistant/releases/download/v4.2.0/assistant-v4.2.0.tar.gz";
+    hash = "sha256-Ird6AX4uGN7WE1Qjt0YBFhHh/wYyjpOOBs9tFNnViyg=";
+    license = "agpl3Plus";
+  };
+
+  systemd.services.nextcloud-strata-config = {
+    description = "Point Nextcloud's OpenAI integration at Strata";
+    after = [ "nextcloud-setup.service" ];
+    requires = [ "nextcloud-setup.service" ];
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig.Type = "oneshot";
+    # root: the key file is root-only (Strata writes it on its first start)
+    script = ''
+      occ=${config.services.nextcloud.occ}/bin/nextcloud-occ
+      set_() { $occ config:app:set integration_openai "$1" --value="$2" --lazy >/dev/null; }
+      key=${dataDir}/state/api-key
+      if [ -s "$key" ]; then
+        $occ config:app:set integration_openai api_key --value="$(cat $key)" --sensitive --lazy >/dev/null
+      else
+        echo "no Strata key yet ($key) - start Strata once, then restart this unit"
+      fi
+      set_ url "http://127.0.0.1:${toString port}/v1"
+      set_ service_name "Strata on kraken (Qwen4)"
+      set_ default_completion_model_id "qwen4-35b-a3b-gsq-rco-iq3_xxs"
+      set_ request_timeout 600              # first request after idle waits for the model load
+      set_ max_tokens 8000                  # Qwen4 thinks first; 1000 gives empty answers
+      set_ llm_extra_params '{"reasoning_effort":"low"}'
+      set_ chat_endpoint_enabled 1
+      set_ llm_provider_enabled 1
+      set_ translation_provider_enabled 1
+      for p in t2i_provider_enabled stt_provider_enabled tts_provider_enabled \
+               multimodal_image_enabled multimodal_audio_enabled multimodal_video_enabled multimodal_document_enabled; do
+        set_ "$p" 0
+      done
+    '';
+  };
+
+  # Assistant tasks otherwise wait for the 5-minute cron; a worker picks
+  # them up at once (Nextcloud's recommended setup for AI task processing).
+  systemd.services.nextcloud-ai-worker = {
+    description = "Nextcloud AI task worker";
+    after = [ "nextcloud-setup.service" ];
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      User = "nextcloud";
+      ExecStart = "${config.services.nextcloud.occ}/bin/nextcloud-occ background-job:worker -t 60 'OC\\TaskProcessing\\SynchronousBackgroundJob'";
+      Restart = "always";
+      RestartSec = 5;
+    };
+  };
 }
