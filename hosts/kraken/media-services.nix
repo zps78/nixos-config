@@ -171,10 +171,15 @@ in
       nets = [ "192.168.1.0/24" "100.64.0.0/10" ];
       rw = id: lib.concatMapStringsSep " " (n: "${n}(rw,async,no_subtree_check,no_root_squash,insecure${lib.optionalString (id != null) ",fsid=${toString id}"})") nets;
       ro-as = uid: lib.concatMapStringsSep " " (n: "${n}(ro,async,no_subtree_check,all_squash,anonuid=${toString uid},anongid=${toString uid},insecure)") nets;
+      # zp's personal shares: every client (and client root) writes as
+      # kraken's zp:users. zp is uid 1000 on kuro/krugerrand but 1002 here,
+      # so files created over NFS were owned by "1000" (or root, via sudo)
+      # and looked locked from the other side (2026-12-14).
+      rw-zp = lib.concatMapStringsSep " " (n: "${n}(rw,async,no_subtree_check,all_squash,anonuid=${toString config.users.users.zp.uid},anongid=${toString config.users.groups.users.gid},insecure)") nets;
     in ''
-      /srv/backup                                  ${rw null}
-      /srv/home                                    ${rw null}
-      /srv/trading                                 ${rw null}
+      /srv/backup                                  ${rw-zp}
+      /srv/home                                    ${rw-zp}
+      /srv/trading                                 ${rw-zp}
       ${media}/media                    ${rw 101}
       /mnt/scratch/torrents/complete               ${rw null}
       /var/lib/paperless/media/documents/originals ${ro-as config.users.users.paperless.uid}

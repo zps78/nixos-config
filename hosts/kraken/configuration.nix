@@ -781,6 +781,7 @@ in
   users.users.zp = {
     isNormalUser                                 = true;
     description                                  = "zp";
+    uid                                          = 1002;   # what it got when created; pinned because the NFS exports squash to it (media-services.nix)
     hashedPasswordFile                           = config.age.secrets.zp-password.path;
     extraGroups = [
                                                    "wheel"
