@@ -11,7 +11,10 @@
 { config, lib, pkgs, ... }:
 
 let
-  units = map (n: "podman-${n}.service") (lib.attrNames config.virtualisation.oci-containers.containers);
+  # only autoStart ones: a restart would *start* an on-demand container
+  # (strata.nix) - and `is-enabled` says yes to their static units
+  units = map (n: "podman-${n}.service") (lib.attrNames
+    (lib.filterAttrs (_: c: c.autoStart) config.virtualisation.oci-containers.containers));
 in
 {
   systemd.services.containers-update = {
