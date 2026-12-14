@@ -21,6 +21,7 @@
 let
   port = 8091;            # public (LAN/tailnet) - the socket
   innerPort = 8092;       # 127.0.0.1 only - the container
+  corsPort = 8093;        # 127.0.0.1 only - nginx adding CORS headers (below)
   dataDir = "/mnt/scratch/strata";   # NVMe: the engine reads model files while running
   unit = "${config.virtualisation.oci-containers.backend}-strata";
   podman = lib.getExe config.virtualisation.podman.package;
@@ -79,9 +80,32 @@ in
     after = [ "${unit}.service" ];
     serviceConfig = {
       ExecStartPre = waitHealthy;
-      ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd --exit-idle-time=30min 127.0.0.1:${toString innerPort}";
+      ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd --exit-idle-time=30min 127.0.0.1:${toString corsPort}";
       TimeoutStartSec = "31min";
       PrivateTmp = true;
+    };
+  };
+
+  # CORS: ONLYOFFICE's AI plugin calls the API from the browser, and Strata's
+  # server answers preflights with a bare 204 (no Access-Control-* headers),
+  # so the browser would block it. nginx in between adds them; the API key
+  # is still required on every real request.
+  services.nginx.virtualHosts.strata-cors = {
+    listen = [ { addr = "127.0.0.1"; port = corsPort; } ];
+    locations."/" = {
+      proxyPass = "http://127.0.0.1:${toString innerPort}";
+      extraConfig = ''
+        proxy_hide_header Access-Control-Allow-Origin;
+        add_header Access-Control-Allow-Origin $http_origin always;
+        add_header Access-Control-Allow-Methods "GET, POST, OPTIONS" always;
+        add_header Access-Control-Allow-Headers "Authorization, Content-Type, X-Api-Key, Anthropic-Version" always;
+        add_header Access-Control-Max-Age 86400 always;
+        add_header Vary Origin always;
+        if ($request_method = OPTIONS) { return 204; }
+        proxy_buffering off;              # streamed answers (SSE)
+        proxy_read_timeout 15m;
+        client_max_body_size 50m;
+      '';
     };
   };
 
