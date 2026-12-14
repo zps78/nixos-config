@@ -98,7 +98,8 @@ in
         proxy_hide_header Access-Control-Allow-Origin;
         add_header Access-Control-Allow-Origin $http_origin always;
         add_header Access-Control-Allow-Methods "GET, POST, OPTIONS" always;
-        add_header Access-Control-Allow-Headers "Authorization, Content-Type, X-Api-Key, Anthropic-Version" always;
+        # whatever the client asks for: the OpenAI JS SDK (ONLYOFFICE AI Tools) adds x-stainless-* headers
+        add_header Access-Control-Allow-Headers $http_access_control_request_headers always;
         add_header Access-Control-Max-Age 86400 always;
         add_header Vary Origin always;
         if ($request_method = OPTIONS) { return 204; }
