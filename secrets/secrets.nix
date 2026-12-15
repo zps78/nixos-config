@@ -134,4 +134,7 @@ in
 
   # kraken's binary-cache signing key (harmonia, modules/system/remote-builders.nix)
   "kraken-cache-key.age".publicKeys = [ zp-personal kraken-host ];
+
+  # NUT upsmon's password for kraken's own upsd (hosts/kraken/ups.nix) - random, never shown
+  "nut-upsmon.age".publicKeys = [ zp-personal kraken-host ];
 }

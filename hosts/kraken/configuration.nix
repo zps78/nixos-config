@@ -34,6 +34,7 @@ in
     ./array.nix                    # scratch SSD, SnapRAID parity, media scrubs
     ./arr-scripts.nix              # karma's User Scripts: backlog search, Sonarr "()" folders
     ./native-arrs.nix              # Radarr, Lidarr, Plex, Audiobookshelf as NixOS services (were containers)
+    ./ups.nix                      # NUT for the APC UPS: clean shutdown at <40% / <5 min, read by Home Assistant
     ./home-assistant.nix           # Home Assistant container on :8123 (LAN + tailnet), BLE via host BlueZ
     ./strata.nix                   # local LLM (Qwen4) for ONLYOFFICE/FreeCAD, on demand on :8091
     ./immich.nix                   # Immich (native, 2026-11-29): photos on vault/photos
