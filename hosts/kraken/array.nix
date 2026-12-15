@@ -129,7 +129,14 @@ in
         io=$(awk '{print $1 + $5}' /sys/block/$k/stat)
         last=""; since=$now
         [ -f $st/$k ] && read -r last since < $st/$k
-        if [ "$io" != "$last" ]; then echo "$io $now" > $st/$k; continue; fi
+        if [ "$io" != "$last" ]; then
+          # gap log for comparing timer lengths (10/20/30 min): a disk busy
+          # again after 5+ quiet minutes -> "sdX active after N min quiet"
+          if [ -n "$last" ] && [ $(( (now - since) / 60 )) -ge 5 ]; then
+            echo "$k active after $(( (now - since) / 60 )) min quiet"
+          fi
+          echo "$io $now" > $st/$k; continue
+        fi
         [ $((now - since)) -ge $idle ] || continue
         hdparm -C "$dev" 2>/dev/null | grep -q standby && continue
         echo "$k ($(basename "$dev" | cut -c1-30)) idle $(( (now - since) / 60 )) min - spinning down"
