@@ -588,7 +588,7 @@ in
       background = "data:image/webp;base64,${builtins.readFile ../../dotfiles/homepage/kraken-bg.webp.b64}";
       layout.System = { style = "row"; columns = 4; };
       layout.Network = { style = "row"; columns = 4; };
-      layout.Devices = { style = "row"; columns = 2; };
+      layout.Devices = { style = "row"; columns = 3; };
       layout.Downloads = { style = "row"; columns = 2; };
       layout.Work = { style = "row"; columns = 4; };
     };
@@ -674,6 +674,11 @@ in
                 key = "{{HOMEPAGE_VAR_PAPERLESS_KEY}}";          # API token, from secrets/homepage-env.age
               };
           }; }
+          { "Strata (local AI)" = {
+              href = "http://${lanIp}:8091"; icon = "mdi-robot-outline";
+              description = "Qwen4 on the GPU - ONLYOFFICE + Nextcloud Assistant; starts on first use, off after 30 min idle";
+              # no siteMonitor: every check would load the model onto the GPU
+          }; }
         ];
       }
       {
@@ -704,6 +709,7 @@ in
         Devices = [
           { Printer = { href = "http://192.168.1.100"; icon = "brother.svg"; description = "Brother HL-L8230CDW"; siteMonitor = "http://192.168.1.100"; }; }
           { Scanner = { href = "http://192.168.1.101"; icon = "brother.svg"; description = "Brother ADS-4300N";  ping = "192.168.1.101"; }; }   # not siteMonitor: its web server sends a body on HEAD, Homepage's check chokes on it
+          { "Home Assistant" = { href = "http://${lanIp}:8123"; icon = "home-assistant.png"; description = "Bluetooth sensors, UPS (NUT) - hosts/kraken/home-assistant.nix"; siteMonitor = "http://127.0.0.1:8123/manifest.json"; }; }
         ];
       }
       {
