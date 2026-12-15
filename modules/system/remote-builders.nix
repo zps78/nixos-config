@@ -81,7 +81,7 @@ in
 
       # the fleet cache (see `cache` above); key: secrets/kraken-cache-key.age
       age.secrets.kraken-cache-key.file = ../../secrets/kraken-cache-key.age;
-      services.harmonia = {
+      services.harmonia.cache = {
         enable = true;
         signKeyPaths = [ config.age.secrets.kraken-cache-key.path ];
         settings.bind = "[::]:${toString cache.port}";
