@@ -18,7 +18,7 @@ let
     while true; do
       if j=$(${niri} msg -j outputs 2>/dev/null); then
         n() { echo "$j" | $jq -r --arg s "$1" '[.[] | select(.serial == $s) | .name][0] // empty'; }
-        l=$(n VN-506623); r=$(n VN-983223)
+        l=$(n VN-983223); r=$(n VN-506623)   # left/right as they stand on the desk
         panel=$(echo "$j" | $jq -r '.["eDP-1"].logical // empty | "\(.width) \(.height)"')
         if [ -n "$l" ] && [ -n "$r" ]; then
           if [ -n "$panel" ]; then state="open $panel"; else state="closed"; fi
@@ -26,6 +26,13 @@ let
           state="other"
         fi
         if [ "$state" != "$last" ]; then
+          last=$state
+          # another desk / undocked: remember it, so a re-dock re-applies
+          if [ "$state" = other ]; then sleep 2; continue; fi
+          # park both far right first: a moment of overlap while moving makes
+          # niri auto-place the screen instead
+          ${niri} msg output "$l" position set 20000 0
+          ${niri} msg output "$r" position set 24000 0
           case "$state" in
             open*)
               set -- $panel; pw=$1; ph=$2
