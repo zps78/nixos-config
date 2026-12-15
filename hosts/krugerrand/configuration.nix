@@ -116,6 +116,19 @@
     ];
   };
 
+  # Miguel's account (as on kepler). Password: set with `sudo passwd sc`.
+  users.users.sc = {
+    isNormalUser                                 = true;
+    description                                  = "sc";
+    extraGroups = [
+                                                   "wheel"
+                                                   "networkmanager"
+                                                   "audio"
+                                                   "video"
+                                                   "render"
+    ];
+  };
+
   # Display manager - auto login
   services.displayManager.autoLogin = {
     enable                                       = false;

@@ -56,13 +56,13 @@ let
   '';
 in
 {
-  home-manager.users.zp.systemd.user.services.desk-layout = {
-    Unit = {
-      Description = "Arrange the second desk's screens around the lid state";
-      After = [ "graphical-session.target" ];
-      PartOf = [ "graphical-session.target" ];
-    };
-    Service = { ExecStart = "${script}"; Restart = "always"; RestartSec = 5; };
-    Install.WantedBy = [ "graphical-session.target" ];
+  # a user unit for every user (zp now, sc after the handover): whoever has
+  # the graphical session gets the layout
+  systemd.user.services.desk-layout = {
+    description = "Arrange the second desk's screens around the lid state";
+    after = [ "graphical-session.target" ];
+    partOf = [ "graphical-session.target" ];
+    wantedBy = [ "graphical-session.target" ];
+    serviceConfig = { ExecStart = "${script}"; Restart = "always"; RestartSec = 5; };
   };
 }
