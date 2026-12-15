@@ -1,20 +1,17 @@
 // ../../hosts/krugerrand/niri/debug.kdl
-// krugerrand-only: hybrid Intel/NVIDIA. The dock's outputs (the TriCreate
-// arms) hang off the NVIDIA dGPU, the internal panel off the Intel iGPU.
+// krugerrand-only: hybrid Intel/NVIDIA. niri renders on the Intel iGPU
+// (its default) - nothing here on purpose.
 //
-// Rendering on Intel (niri's default, the primary node) corrupts the
-// NVIDIA-driven externals - niri-wm/niri#4492. 2026-09 tried the
-// documented flag below alone; 2026-11-28 back on niri it wasn't enough
-// (left arm black, middle flickering, only the right one OK).
-//
-// So niri renders on the NVIDIA GPU: the externals get frames directly,
-// only the internal panel needs a cross-GPU copy. Costs battery (dGPU
-// stays awake) - docked it's awake anyway for the dock outputs. By-path,
-// because renderD128/129 numbering isn't guaranteed. The NVIDIA
-// application profile for niri (VRAM heap) is in
-// hosts/krugerrand/configuration.nix.
-
-debug {
-    render-drm-device "/dev/dri/by-path/pci-0000:01:00.0-render"
-    wait-for-frame-completion-before-queueing
-}
+// Until 2026-12-15 niri rendered on the NVIDIA dGPU ("render-drm-device"
+// + wait-for-frame-completion-before-queueing): the TriCreate arms on the
+// dock hang off the dGPU, and rendering on Intel corrupted them
+// (niri-wm/niri#4492 - left arm black, middle flickering). The TriCreate
+// desk is kuro's now; krugerrand (Miguel's) uses the Lenovo pair, which is
+// fine with Intel rendering (tested 2026-12-15), and undocked every screen
+// is on Intel anyway. Rendering on Intel lets the dGPU power down when
+// nothing uses it (needs the LTS kernel - see configuration.nix).
+// If krugerrand ever drives the TriCreate arms again, put back:
+//   debug {
+//       render-drm-device "/dev/dri/by-path/pci-0000:01:00.0-render"
+//       wait-for-frame-completion-before-queueing
+//   }
