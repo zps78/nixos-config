@@ -5,7 +5,6 @@
   # Import modules
   imports = [
     ./hardware-configuration.nix
-    ./battery-boot.nix            # boot entry "battery": NVIDIA GPU fully off (undocked)
     ./desk-layout.nix             # second desk: Lenovo pair around/next to the panel by lid state
     ../../modules/desktop
     ../../modules/apps-system
