@@ -93,15 +93,19 @@ output "PNP(TCK) TriCreate-R T3-HDMI250813" {
 // blocks matched by serial, so both setups live side by side: niri only
 // applies the blocks for the screens that are actually connected.
 // Left = VN-983223, right = VN-506623 (as they stand on the desk).
+// 60.000 Hz, not the preferred 59.934 (reduced blanking): through the dock
+// the latter kept dropping the link - screens going dark after a few
+// seconds, nvidia-modeset re-detecting every ~10 s (2026-12-15). Same fix
+// as the TriCreate arms.
 output "Lenovo Group Limited LEN LT2223pwC VN-983223" {
-    mode "1920x1080@59.934"
+    mode "1920x1080@60.000"
     scale 1.0
     transform "normal"
     position x=0 y=0
 }
 
 output "Lenovo Group Limited LEN LT2223pwC VN-506623" {
-    mode "1920x1080@59.934"
+    mode "1920x1080@60.000"
     scale 1.0
     transform "normal"
     position x=1920 y=0
