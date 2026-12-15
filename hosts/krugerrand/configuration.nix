@@ -5,6 +5,7 @@
   # Import modules
   imports = [
     ./hardware-configuration.nix
+    ./battery-boot.nix            # boot entry "battery": NVIDIA GPU fully off (undocked)
     ./desk-layout.nix             # second desk: Lenovo pair around/next to the panel by lid state
     ../../modules/desktop
     ../../modules/apps-system
@@ -31,6 +32,14 @@
     owner = "zp";
     mode  = "0400";
   };
+
+  # LTS kernel (6.18), not linuxPackages_latest (7.3): on 7.3 the NVIDIA
+  # driver decides at load time that runtime D3 is "Not supported", so the
+  # dGPU never powers down (~17-18 W idle undocked, 2026-12-15). Same driver
+  # on 6.18 reports "Enabled (fine-grained)" - CachyOS thread 38181 (RTX
+  # 3050 Ti / 5060 laptops, niri 26.04), fixed in CachyOS by a kernel patch
+  # (linux-cachyos PR 1096). Back to latest once a NixOS 7.3+ kernel has it.
+  boot.kernelPackages                            = pkgs.linuxPackages;
 
   myDesktop.stack                                = "niri";                     # choose from: "kde" "niri" "none"
   myDesktop.primaryUser                          = "zp";
