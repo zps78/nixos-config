@@ -122,7 +122,7 @@ in
   myServices.nextcloud.apps = [ "integration_openai" ];
   services.nextcloud.extraApps.assistant = pkgs.fetchNextcloudApp {
     url = "https://github.com/nextcloud-releases/assistant/releases/download/v4.2.0/assistant-v4.2.0.tar.gz";
-    hash = "sha256-Ird6AX4uGN7WE1Qjt0YBFhHh/wYyjpOOBs9tFNnViyg=";
+    hash = "sha256-8ZhWEvPX9tABdv/ECq8FgkyK5YTHJG1GCncdwYD+3f4=";
     license = "agpl3Plus";
   };
 
