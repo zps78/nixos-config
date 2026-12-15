@@ -131,4 +131,7 @@ in
 
   "home-gateway-mac.age".publicKeys =
     [ zp-personal kuro-host krugerrand-host kepler-host kimi-host kraken-host ];
+
+  # kraken's binary-cache signing key (harmonia, modules/system/remote-builders.nix)
+  "kraken-cache-key.age".publicKeys = [ zp-personal kraken-host ];
 }
