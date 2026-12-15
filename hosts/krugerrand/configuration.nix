@@ -5,6 +5,7 @@
   # Import modules
   imports = [
     ./hardware-configuration.nix
+    ./desk-layout.nix             # second desk: Lenovo pair around/next to the panel by lid state
     ../../modules/desktop
     ../../modules/apps-system
     ../../modules/hardware
