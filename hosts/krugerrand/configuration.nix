@@ -99,7 +99,7 @@
     kde-connect.enable                           = true;
     proxmark3.enable                             = false;                      # Proxmark3 RFID/NFC tooling (Iceman client, udev rule)
     remoteBuilder.enable                         = true;                       # offload big builds to kraken (always-on 5950X); local fallback
-    steam.enable                                 = false;
+    steam.enable                                 = true;
     wine.enable                                  = true;
   };
 
