@@ -40,6 +40,13 @@
   # (linux-cachyos PR 1096). Back to latest once a NixOS 7.3+ kernel has it.
   boot.kernelPackages                            = pkgs.linuxPackages;
 
+  # BIOS sleep state is "Windows and Linux" (Modern Standby -> s2idle, kept by
+  # the user 2026-12-15): let the NVIDIA driver use its S0ix path for
+  # suspend (video memory kept in self-refresh) instead of the S3-style
+  # save/restore it defaults to. Check: /proc/driver/nvidia/params
+  # EnableS0ixPowerManagement: 1, and a lid-closed night's battery drop.
+  boot.extraModprobeConfig                       = "options nvidia NVreg_EnableS0ixPowerManagement=1";
+
   myDesktop.stack                                = "niri";                     # choose from: "kde" "niri" "none"
   myDesktop.primaryUser                          = "zp";
   myDesktop.idle.enable                          = true;                       # laptop
