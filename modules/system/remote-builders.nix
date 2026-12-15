@@ -32,6 +32,18 @@ let
     # Same key as kraken-host in secrets/secrets.nix; re-derive if it changes.
     publicHostKey = "c3NoLWVkMjU1MTkgQUFBQUMzTnphQzFsWkRJMU5URTVBQUFBSUJCNzJoNGcwZHlRZDdodHI1cEtITyswZVlJUzRaRmc0eDlGanhERDBMdGs=";
   };
+
+  # Fleet binary cache (2026-12-15): kraken serves its store with harmonia,
+  # signed, so a package it built once (bambu-studio's NVIDIA-workaround
+  # build, kernel modules...) is downloaded, not rebuilt. Without it the
+  # legacy "ssh" build protocol made kraken recompile bambu-studio for every
+  # client. Tailscale only (tailscale0 is trusted; the LAN firewall stays
+  # closed, as for SSH). Ranked after cache.nixos.org (priority 40), so away
+  # from home normal packages still come from there.
+  cache = {
+    port = 5000;
+    publicKey = "kraken-cache-1:XaBYX+4S+mzoioXPrRuIB1cCJIl2M64TSoNuxJS2NFg=";
+  };
 in
 {
   options.myFeatures.remoteBuilder.enable =
@@ -57,11 +69,23 @@ in
         supportedFeatures = [ "nixos-test" "benchmark" "big-parallel" ];
         inherit (builder) publicHostKey;
       }];
+
+      nix.settings.extra-substituters = [ "http://${builder.host}:${toString cache.port}?priority=50" ];
+      nix.settings.extra-trusted-public-keys = [ cache.publicKey ];
+      nix.settings.connect-timeout = lib.mkDefault 5;   # kraken unreachable (away, no tailnet) -> move on quickly
     })
 
     # Server side: the builder itself, trusting its user to submit builds.
     (lib.mkIf (config.networking.hostName == builder.host) {
       nix.settings.trusted-users = [ builder.user ];
+
+      # the fleet cache (see `cache` above); key: secrets/kraken-cache-key.age
+      age.secrets.kraken-cache-key.file = ../../secrets/kraken-cache-key.age;
+      services.harmonia = {
+        enable = true;
+        signKeyPaths = [ config.age.secrets.kraken-cache-key.path ];
+        settings.bind = "[::]:${toString cache.port}";
+      };
 
       # The builder is also the NAS/streaming box, so builds must never
       # starve its services. 2026-11-18: offloaded C++ builds (16 jobs, each
