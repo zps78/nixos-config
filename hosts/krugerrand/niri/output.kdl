@@ -87,3 +87,22 @@ output "PNP(TCK) TriCreate-R T3-HDMI250813" {
     transform "normal"
     position x=3840 y=0
 }
+
+// ── Second desk (2026-12-15): same dock, two Lenovo LT2223pwC (21.5",
+// 1080p) instead of the TriCreate arms, laptop lid closed. Separate
+// blocks matched by serial, so both setups live side by side: niri only
+// applies the blocks for the screens that are actually connected.
+// Left/right as niri placed them on first connect (VN-506623 left).
+output "Lenovo Group Limited LEN LT2223pwC VN-506623" {
+    mode "1920x1080@59.934"
+    scale 1.0
+    transform "normal"
+    position x=0 y=0
+}
+
+output "Lenovo Group Limited LEN LT2223pwC VN-983223" {
+    mode "1920x1080@59.934"
+    scale 1.0
+    transform "normal"
+    position x=1920 y=0
+}
