@@ -65,7 +65,6 @@
     ssh.passwordAuth                             = false;                      # keep disabled for security
     ssh.authorizedKeys                           = [
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF0omZkhZ//fafpUbFHlcFQyKY8UHIbaCzbD8PAkBsMv kuro-fleet-access"
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILsHK3x6UPpNqhnV0t+MMdMb1iuy1xDLBfFk1UL4TMa9 krugerrand-fleet-access"
     ];
     sunshine.enable                              = false;                      # group membership auto-follows via modules/services/sunshine.nix
     waydroid.enable                              = false;

@@ -200,7 +200,7 @@
       # Each admin machine also reaches the other one, not itself.
       // lib.optionalAttrs (osConfig.networking.hostName == "kuro") {
         krugerrand = {
-          User = "zp";
+          User = "sc";                # Miguel's since the handover (as kepler)
           IdentityFile = identityFile;
           IdentitiesOnly = true;
         };

@@ -28,12 +28,12 @@
   # recipients.
   age.secrets.krugerrand-fleet-key = {
     file  = ../../secrets/krugerrand-fleet-key.age;
-    owner = "zp";
+    owner = "root";              # builds only since the handover (as kepler); kraken limits the key to them
     mode  = "0400";
   };
 
   myDesktop.stack                                = "niri";                     # choose from: "kde" "niri" "none"
-  myDesktop.primaryUser                          = "zp";
+  myDesktop.primaryUser                          = "sc";
   myDesktop.idle.enable                          = true;                       # laptop
 
   # niri renders on the NVIDIA dGPU here (hosts/krugerrand/niri/debug.kdl).
@@ -70,7 +70,7 @@
     brother-hl-l8230cdw.enable                   = true;                       # Brother HL-L8230CDW network color laser printer
     docker.enable                                = false;                      # group membership auto-follows via modules/services/docker.nix
     aiStack.enable                               = false;                      # Ollama + Open WebUI + ComfyUI, GPU-accelerated (docker)
-    libvirt.enable                               = true;                       # group membership auto-follows via modules/services/libvirt.nix
+    libvirt.enable                               = false;                       # group membership auto-follows via modules/services/libvirt.nix
     ssh.enable                                   = true;
     ssh.passwordAuth                             = false;                      # keep disabled for security
     ssh.authorizedKeys                           = [
@@ -82,12 +82,12 @@
   };
 
   myShares = {
-    nfs-backup.enable                            = true;
-    nfs-home.enable                              = true;
-    nfs-media.enable                             = true;
-    nfs-paperless.enable                         = true;
+    nfs-backup.enable                            = false;
+    nfs-home.enable                              = false;
+    nfs-media.enable                             = false;
+    nfs-paperless.enable                         = false;
     nfs-torrents.enable                          = true;
-    nfs-trading.enable                           = true;
+    nfs-trading.enable                           = false;
   };
 
   myFeatures = {
@@ -99,21 +99,8 @@
     kde-connect.enable                           = true;
     proxmark3.enable                             = false;                      # Proxmark3 RFID/NFC tooling (Iceman client, udev rule)
     remoteBuilder.enable                         = true;                       # offload big builds to kraken (always-on 5950X); local fallback
-    steam.enable                                 = false;
+    steam.enable                                 = true;
     wine.enable                                  = true;
-  };
-
-  # Users
-  users.users.zp = {
-    isNormalUser                                 = true;
-    description                                  = "zp";
-    extraGroups = [
-                                                   "wheel"
-                                                   "networkmanager"
-                                                   "audio"
-                                                   "video"
-                                                   "render"
-    ];
   };
 
   # Miguel's account (as on kepler). Password: set with `sudo passwd sc`.
@@ -132,7 +119,7 @@
   # Display manager - auto login
   services.displayManager.autoLogin = {
     enable                                       = false;
-    user                                         = "zp";
+    user                                         = "sc";
   };
 
   # Prevent idle suspend (desktop / remote / gaming stability)

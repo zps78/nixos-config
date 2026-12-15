@@ -54,7 +54,7 @@ in
   # Create/change it from secrets/:
   #   mkpasswd -m yescrypt | nix run github:ryantm/agenix -- -e zp-password.age
   "zp-password.age".publicKeys =
-    [ zp-personal kuro-host krugerrand-host kimi-host kraken-host ];
+    [ zp-personal kuro-host kimi-host kraken-host ];   # krugerrand dropped at the handover (Miguel's)
 
   # ntfy.sh topic for alerts (ZED, smartd, failed units - see
   # modules/services/alerts.nix). The topic name is the only protection on

@@ -191,8 +191,7 @@
         krugerrand = mkHost {
           hostname = "krugerrand";
           users = [
-            (makeUser "zp" ./home/users/zp.nix)
-            (makeUser "sc" ./home/users/sc.nix)               # Miguel - krugerrand becomes his (2026-12-15); zp goes at handover
+            (makeUser "sc" ./home/users/sc.nix)               # Miguel's since the handover (zp removed)
           ];
         };
 
