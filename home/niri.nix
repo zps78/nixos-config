@@ -275,6 +275,16 @@ in
 
   # ghostty
   programs.ghostty.settings.theme = "noctalia";
+  # Same for ghostty: a user who has never logged in has no Noctalia theme
+  # yet, and the config's on-change check then fails the whole activation
+  # ("theme noctalia not found" - sc on krugerrand, 2026-12-15). An empty
+  # theme is valid; Noctalia overwrites it on first render.
+  home.activation.ghosttyNoctaliaPlaceholder =
+    lib.hm.dag.entryBetween [ "onFilesChange" ] [ "writeBoundary" ] ''
+      $DRY_RUN_CMD mkdir -p "$HOME/.config/ghostty/themes"
+      [ -e "$HOME/.config/ghostty/themes/noctalia" ] || \
+        $DRY_RUN_CMD touch "$HOME/.config/ghostty/themes/noctalia"
+    '';
 
   # Zen: Noctalia renders the zen_browser_* user templates (see
   # dotfiles/noctalia/templates.toml) into ~/.cache/noctalia/zen-browser/;
