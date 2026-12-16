@@ -49,6 +49,11 @@ let
       base="''${f%.*}"
       # -e, not -s: a video without speech has an empty transcript - still done
       if [ -e "$base.en.srt" ] && [ -e "$base.en.txt" ]; then skipped=$((skipped + 1)); continue; fi
+      # no audio stream at all (silent screen recordings): done, empty transcript
+      if [ -z "$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 "$f")" ]; then
+        : > "$base.en.srt"; : > "$base.en.txt"; done_=$((done_ + 1))
+        echo "ok  no audio track (empty transcript): ''${f#$root/}"; continue
+      fi
       tmp=$(mktemp -d ${work}/job.XXXXXX)
       start=$(date +%s)
       dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f" | cut -d. -f1)
@@ -95,9 +100,15 @@ in
       User = "zp";
       Group = "users";
       ExecStart = "${batch} %f";
-      # --no-block: the socket conflicts with this unit, so a blocking start
-      # from its own stop step waits for itself (timed out, 2026-12-16)
-      ExecStopPost = "+${config.systemd.package}/bin/systemctl start --no-block strata-proxy.socket";
+      # Re-arm Strata only when the LAST batch ends: the socket conflicts with
+      # every batch, so starting it while others run stops them (2026-12-16:
+      # the first of four finished and took the other three down). --no-block:
+      # a blocking start from this unit's own stop step waits for itself.
+      ExecStopPost = "+${pkgs.writeShellScript "whisper-rearm-strata" ''
+        s=${config.systemd.package}/bin/systemctl
+        $s list-units --plain --no-legend --state=active,activating 'whisper-batch@*' | ${pkgs.gnugrep}/bin/grep -q . \
+          || $s start --no-block strata-proxy.socket
+      ''}";
       Nice = 10;
       IOSchedulingClass = "idle";
     };
