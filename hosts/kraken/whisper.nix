@@ -47,14 +47,15 @@ let
     while IFS= read -r -d "" f; do
       total=$((total + 1))
       base="''${f%.*}"
-      if [ -s "$base.en.srt" ] && [ -s "$base.en.txt" ]; then skipped=$((skipped + 1)); continue; fi
+      # -e, not -s: a video without speech has an empty transcript - still done
+      if [ -e "$base.en.srt" ] && [ -e "$base.en.txt" ]; then skipped=$((skipped + 1)); continue; fi
       tmp=$(mktemp -d ${work}/job.XXXXXX)
       start=$(date +%s)
       dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f" | cut -d. -f1)
       if ffmpeg -nostdin -v error -i "$f" -vn -ac 1 -ar 16000 -c:a pcm_s16le "$tmp/a.wav" \
          && whisper-cli -m ${model} -l en --vad -vm ${vad} -t 8 \
               --prompt ${lib.escapeShellArg prompt} -osrt -otxt -of "$tmp/out" -f "$tmp/a.wav" >"$tmp/log" 2>&1 \
-         && [ -s "$tmp/out.srt" ]; then
+         && [ -e "$tmp/out.srt" ]; then
         mv "$tmp/out.srt" "$base.en.srt.part" && mv "$base.en.srt.part" "$base.en.srt"
         mv "$tmp/out.txt" "$base.en.txt.part" && mv "$base.en.txt.part" "$base.en.txt"
         el=$(( $(date +%s) - start ))
