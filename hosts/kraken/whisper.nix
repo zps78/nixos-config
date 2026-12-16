@@ -95,7 +95,9 @@ in
       User = "zp";
       Group = "users";
       ExecStart = "${batch} %f";
-      ExecStopPost = "+${config.systemd.package}/bin/systemctl start strata-proxy.socket";
+      # --no-block: the socket conflicts with this unit, so a blocking start
+      # from its own stop step waits for itself (timed out, 2026-12-16)
+      ExecStopPost = "+${config.systemd.package}/bin/systemctl start --no-block strata-proxy.socket";
       Nice = 10;
       IOSchedulingClass = "idle";
     };
