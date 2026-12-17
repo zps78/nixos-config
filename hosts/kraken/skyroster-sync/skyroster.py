@@ -215,9 +215,10 @@ def roster_events(emp, start, end):
                                desc="Folga (SkyRoster)", transp="TRANSPARENT")
         else:
             ev[uid] = dict(summary=code, start=hms(sh["startTime"]), end=hms(sh["endTime"]), allday=False,
-                           desc=f"SkyRoster {code}, {sh['startTime'][11:16]}-{sh['endTime'][11:16]}"
+                           desc=(f"{CFG['place']} · " if CFG.get("place") else "")
+                                + f"SkyRoster {code}, {sh['startTime'][11:16]}-{sh['endTime'][11:16]}"
                                 + (" (troca)" if sh.get("swapped") else "") + (" (substituição)" if sh.get("replacing") else ""),
-                           transp="OPAQUE")
+                           transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"))   # workplace: working shifts only
     for path in (PATHS["leave"], PATHS["duty"]):
         for r in api("GET", path).get("items", []):
             if r.get("status") not in ("APPROVED", "PENDING"):
@@ -273,6 +274,12 @@ def to_ics(uid, e):
              *([] if e["allday"] else VTIMEZONE.split("\n")),
              "BEGIN:VEVENT", f"UID:{uid}", "DTSTAMP:" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
              *when, f"SUMMARY:{ics_escape(e['summary'])}", f"DESCRIPTION:{ics_escape(e['desc'])}",
+             *([f"LOCATION:{ics_escape(e['loc'])}"] if e.get("loc") else []),
+             # coordinates for navigation, whatever the shown name: GEO (standard) and
+             # Apple's structured location (Calendar/Maps on iOS/macOS); geo = [lat, lon]
+             *([f"GEO:{e['geo'][0]};{e['geo'][1]}",
+                f"X-APPLE-STRUCTURED-LOCATION;VALUE=URI;X-APPLE-RADIUS=100;X-TITLE={ics_escape(e.get('loc') or '')}:"
+                f"geo:{e['geo'][0]},{e['geo'][1]}"] if e.get("geo") else []),
              f"TRANSP:{e['transp']}", "END:VEVENT", "END:VCALENDAR"]
     return "\r\n".join(lines) + "\r\n"
 
@@ -399,8 +406,11 @@ def cmd_sync(dry=False):
     # alerts: only for changes from today on, and never on the very first run
     todaystr = time.strftime("%Y%m%d", time.localtime(today))
     lines = []
+    when = lambda e: e and (e["summary"], e["start"], e["end"], e["allday"])
     for u in sorted(set(changed) | set(gone), key=lambda u: (new.get(u) or oldev.get(u))["start"]):
         e_new, e_old = new.get(u), oldev.get(u)
+        if when(e_new) == when(e_old):
+            continue                        # only description/location/etc. changed: rewrite, don't alert
         if (e_new or e_old)["start"][:8] < todaystr:
             continue
         same = bool(e_old and e_new and e_old["summary"] == e_new["summary"])
