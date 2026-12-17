@@ -4,15 +4,18 @@
 # trading courses (/srv/trading) for later study. A batch job, not a service:
 #
 #   sudo whisper-batch "/srv/trading/<course folder>"
-#     -> every video below it gets <name>.en.srt (subtitles; a Plex library
-#        shows them) and <name>.en.txt (plain text) next to it
+#     -> every video below it gets <name>.<lang>.srt (subtitles; a Plex library
+#        shows them) and <name>.<lang>.txt (plain text) next to it - <lang> is
+#        detected per video (en, fr, ...); non-English transcripts are turned
+#        into .en.srt/.en.txt afterwards by a separate translation step (Strata)
 #   journalctl -fu "whisper-batch@*"           progress (duration, speed)
 #   sudo systemctl stop "whisper-batch@*"      stop; restarting resumes
 #
 # - whisper.cpp with CUDA (nixpkgs, binary cache - nothing compiles),
 #   model large-v3-turbo + Silero VAD (no invented text over silence/title
-#   cards), language fixed to English, an initial prompt with the course
-#   jargon so terms like Bund/BTP/HFT/spoofing come out spelled right.
+#   cards), language detected per video (whisper -dl on the audio); English
+#   gets an initial prompt with the course jargon so terms like
+#   Bund/BTP/HFT/spoofing come out spelled right.
 # - Resumable: a video with both outputs is skipped; outputs are written
 #   under a temp name and moved into place only when complete.
 # - Runs as zp:users, so transcripts aren't root-owned in the shares.
@@ -39,7 +42,7 @@ let
 
   batch = pkgs.writeShellScript "whisper-batch" ''
     set -u
-    PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.findutils pkgs.ffmpeg-headless whisper pkgs.gawk ]}
+    PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.findutils pkgs.ffmpeg-headless whisper pkgs.gawk pkgs.gnused ]}
     root="$1"
     [ -d "$root" ] || { echo "not a directory: $root"; exit 1; }
     mkdir -p ${work}
@@ -48,7 +51,10 @@ let
       total=$((total + 1))
       base="''${f%.*}"
       # -e, not -s: a video without speech has an empty transcript - still done
-      if [ -e "$base.en.srt" ] && [ -e "$base.en.txt" ]; then skipped=$((skipped + 1)); continue; fi
+      # (any language: a French video is done once it has .fr.srt + .fr.txt)
+      have=""
+      for s in "$base".[a-z][a-z].srt; do [ -e "$s" ] && [ -e "''${s%.srt}.txt" ] && have=1; done
+      if [ -n "$have" ]; then skipped=$((skipped + 1)); continue; fi
       # no audio stream at all (silent screen recordings): done, empty transcript
       if [ -z "$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 "$f")" ]; then
         : > "$base.en.srt"; : > "$base.en.txt"; done_=$((done_ + 1))
@@ -57,22 +63,29 @@ let
       tmp=$(mktemp -d ${work}/job.XXXXXX)
       start=$(date +%s)
       dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f" | cut -d. -f1)
-      if ffmpeg -nostdin -v error -i "$f" -vn -ac 1 -ar 16000 -c:a pcm_s16le "$tmp/a.wav" \
-         && whisper-cli -m ${model} -l en --vad -vm ${vad} -t 8 \
-              --prompt ${lib.escapeShellArg prompt} -osrt -otxt -of "$tmp/out" -f "$tmp/a.wav" >"$tmp/log" 2>&1 \
+      lang=en; pr=(--prompt ${lib.escapeShellArg prompt})
+      if ffmpeg -nostdin -v error -i "$f" -vn -ac 1 -ar 16000 -c:a pcm_s16le "$tmp/a.wav"; then
+        # language from the speech (VAD first, so a silent intro doesn't decide it)
+        d=$(whisper-cli -m ${model} --vad -vm ${vad} -dl -f "$tmp/a.wav" 2>&1 | sed -n 's/.*auto-detected language: \([a-z]*\).*/\1/p' | head -1)
+        [ -n "$d" ] && lang=$d
+        [ "$lang" = en ] || pr=()
+      fi
+      if [ -e "$tmp/a.wav" ] \
+         && whisper-cli -m ${model} -l "$lang" --vad -vm ${vad} -t 8 \
+              "''${pr[@]}" -osrt -otxt -of "$tmp/out" -f "$tmp/a.wav" >"$tmp/log" 2>&1 \
          && [ -e "$tmp/out.srt" ]; then
-        mv "$tmp/out.srt" "$base.en.srt.part" && mv "$base.en.srt.part" "$base.en.srt"
-        mv "$tmp/out.txt" "$base.en.txt.part" && mv "$base.en.txt.part" "$base.en.txt"
+        mv "$tmp/out.srt" "$base.$lang.srt.part" && mv "$base.$lang.srt.part" "$base.$lang.srt"
+        mv "$tmp/out.txt" "$base.$lang.txt.part" && mv "$base.$lang.txt.part" "$base.$lang.txt"
         el=$(( $(date +%s) - start ))
         done_=$((done_ + 1))
-        echo "ok  ''${dur:-?}s audio in ''${el}s ($(awk -v d="''${dur:-0}" -v e="$el" 'BEGIN{ if (e > 0) printf "%.0fx", d / e }')): ''${f#$root/}"
+        echo "ok  [$lang] ''${dur:-?}s audio in ''${el}s ($(awk -v d="''${dur:-0}" -v e="$el" 'BEGIN{ if (e > 0) printf "%.0fx", d / e }')): ''${f#$root/}"
       else
         failed=$((failed + 1))
         echo "FAILED: ''${f#$root/}"; tail -3 "$tmp/log"
       fi
       rm -rf "$tmp"
     done < <(find "$root" -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.mov' -o -iname '*.avi' \
-                -o -iname '*.m4v' -o -iname '*.webm' -o -iname '*.wmv' -o -iname '*.mp3' -o -iname '*.m4a' \) -print0 | sort -z)
+                -o -iname '*.m4v' -o -iname '*.webm' -o -iname '*.wmv' -o -iname '*.mp3' -o -iname '*.m4a' -o -iname '*.flv' \) -print0 | sort -z)
     echo "done: $total videos, $done_ transcribed now, $skipped already done, $failed failed"
   '';
 
