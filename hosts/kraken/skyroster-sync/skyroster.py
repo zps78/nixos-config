@@ -226,7 +226,7 @@ def roster_events(emp, start, end):
             s, e = r["startDateTime"], r["endDateTime"]
             if e[:10] < start or s[:10] > end:
                 continue
-            # title = short code from CFG["leave_codes"] ({"891": "DA", ...}, keyed by the
+            # title = short code from CFG["leave_codes"] ({"<type number>": "<code>"}, keyed by the
             # type number before " - "); unknown types keep their name. Full name -> description.
             num, _, rest = r["typeName"].partition(" - ")
             name = CFG.get("leave_codes", {}).get(num.strip()) or (rest or r["typeName"])
