@@ -39,6 +39,7 @@ in
     ./home-assistant.nix           # Home Assistant container on :8123 (LAN + tailnet), BLE via host BlueZ
     ./strata.nix                   # local LLM (Qwen4) for ONLYOFFICE/FreeCAD, on demand on :8091
     ./immich.nix                   # Immich (native, 2026-11-29): photos on vault/photos
+    ./skyroster-sync.nix           # hourly work roster (SkyRoster) -> Nextcloud calendar "roster", ntfy on changes
     ../../modules/desktop          # options only here: myDesktop.stack = "none"
     ../../modules/apps-system
     ../../modules/hardware
