@@ -226,7 +226,10 @@ def roster_events(emp, start, end):
             s, e = r["startDateTime"], r["endDateTime"]
             if e[:10] < start or s[:10] > end:
                 continue
-            name = r["typeName"].split(" - ", 1)[-1]
+            # title = short code from CFG["leave_codes"] ({"891": "DA", ...}, keyed by the
+            # type number before " - "); unknown types keep their name. Full name -> description.
+            num, _, rest = r["typeName"].partition(" - ")
+            name = CFG.get("leave_codes", {}).get(num.strip()) or (rest or r["typeName"])
             if r.get("status") == "PENDING":
                 name += " (pendente)"
             uid = f"skyroster-req-{r['requestId'].lower()}"
@@ -309,9 +312,9 @@ class CalDAV:
     def ensure_calendar(self):
         st, _ = self.req("PROPFIND", self.cal, headers={"Depth": "0"}, ok=(207, 404))
         if st == 404:
-            self.req("MKCALENDAR", self.cal, """<?xml version="1.0" encoding="utf-8"?>
+            self.req("MKCALENDAR", self.cal, f"""<?xml version="1.0" encoding="utf-8"?>
 <c:mkcalendar xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:set><d:prop>
-<d:displayname>roster</d:displayname>
+<d:displayname>{os.environ.get("SKYROSTER_CALENDAR_NAME", "NAV")}</d:displayname>
 <c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set>
 </d:prop></d:set></c:mkcalendar>""", {"Content-Type": "application/xml"})
             print("created calendar", self.cal)
