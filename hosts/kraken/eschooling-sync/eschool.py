@@ -7,7 +7,7 @@
 Private details (platform URL, school address, calendar) come from a JSON config:
 $ESCHOOL_CONFIG or the systemd credential "config":
   {"base": "https://...", "location": "<address the car/maps understand>",
-   "calendar": "shared", "calendar_name": "Shared",
+   "calendar": "school", "calendar_name": "School",
    "alarms": ["-P2D", "-P1D"]}
 Login: $ESCHOOL_LOGIN or credential "login" (line 1 username, line 2 password).
 Nextcloud: NEXTCLOUD_URL / NEXTCLOUD_USER, password from credential "nextcloud".
@@ -192,7 +192,7 @@ class CalDAV:
         user = os.environ.get("NEXTCLOUD_USER", "zp")
         pw = cred("NEXTCLOUD_PASSWORD_FILE", "nextcloud").read_text().strip()
         self.base, self.auth = base, "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()
-        self.cal = f"/remote.php/dav/calendars/{user}/{CFG.get('calendar', 'shared')}/"
+        self.cal = f"/remote.php/dav/calendars/{user}/{CFG.get('calendar', 'school')}/"
 
     def req(self, method, path, body=None, headers=None, ok=(200, 201, 204, 207)):
         r = urllib.request.Request(self.base + path, method=method, data=body.encode() if body else None,
@@ -208,7 +208,7 @@ class CalDAV:
     def ensure(self):
         st, _ = self.req("PROPFIND", self.cal, headers={"Depth": "0"}, ok=(207, 404))
         if st == 404:
-            name = CFG.get("calendar_name", "Shared")
+            name = CFG.get("calendar_name", "School")
             self.req("MKCALENDAR", self.cal, f"""<?xml version="1.0" encoding="utf-8"?>
 <c:mkcalendar xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:set><d:prop>
 <d:displayname>{name}</d:displayname>

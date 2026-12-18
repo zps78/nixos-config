@@ -1,6 +1,6 @@
 # ../../hosts/kraken/eschooling-sync.nix
 #
-# School calendar -> Nextcloud calendar "Shared" (2026-12-18). Every 6 hours: log in
+# School calendar -> a Nextcloud calendar (name in the private config) (2026-12-18). Every 6 hours: log in
 # to the school platform, fetch the current school year's annual calendar and mirror
 # it - lessons (subject, room, teacher; back-to-back periods merged), assessments
 # (red, reminders 48 h and 24 h before), holidays and breaks (free).

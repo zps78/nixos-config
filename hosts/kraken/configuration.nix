@@ -40,7 +40,7 @@ in
     ./strata.nix                   # local LLM (Qwen4) for ONLYOFFICE/FreeCAD, on demand on :8091
     ./immich.nix                   # Immich (native, 2026-11-29): photos on vault/photos
     ./skyroster-sync.nix           # hourly work roster (SkyRoster) -> Nextcloud calendar "roster", ntfy on changes
-    ./eschooling-sync.nix          # every 6 h: school calendar (lessons, assessments + reminders) -> Nextcloud "Shared"
+    ./eschooling-sync.nix          # every 6 h: school calendar (lessons, assessments + reminders) -> Nextcloud
     ../../modules/desktop          # options only here: myDesktop.stack = "none"
     ../../modules/apps-system
     ../../modules/hardware
