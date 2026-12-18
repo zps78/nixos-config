@@ -8,7 +8,7 @@ Private details (platform URL, school address, calendar) come from a JSON config
 $ESCHOOL_CONFIG or the systemd credential "config":
   {"base": "https://...", "location": "<address the car/maps understand>",
    "calendar": "shared", "calendar_name": "Shared",
-   "alarms": ["-P7D", "-P2D", "-P1D", "-PT12H"]}
+   "alarms": ["-P2D", "-P1D"]}
 Login: $ESCHOOL_LOGIN or credential "login" (line 1 username, line 2 password).
 Nextcloud: NEXTCLOUD_URL / NEXTCLOUD_USER, password from credential "nextcloud".
 """
@@ -22,7 +22,7 @@ B = CFG["base"].rstrip("/")
 UA = "eschooling-sync/1.0 (personal calendar)"
 STATE = Path(os.environ.get("ESCHOOL_STATE", "/var/lib/eschooling-sync"))
 TZ = "Europe/Lisbon"
-ALARMS = CFG.get("alarms", ["-P7D", "-P2D", "-P1D", "-PT12H"])   # assessments: 1 week, 48 h, 24 h, 12 h before
+ALARMS = CFG.get("alarms", ["-P2D", "-P1D"])   # assessments: 48 h and 24 h before
 
 
 # ---------------------------------------------------------------- school platform

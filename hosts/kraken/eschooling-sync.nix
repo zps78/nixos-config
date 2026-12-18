@@ -3,7 +3,7 @@
 # School calendar -> Nextcloud calendar "Shared" (2026-12-18). Every 6 hours: log in
 # to the school platform, fetch the current school year's annual calendar and mirror
 # it - lessons (subject, room, teacher; back-to-back periods merged), assessments
-# (red, reminders 1 week / 48 h / 24 h / 12 h before), holidays and breaks (free).
+# (red, reminders 48 h and 24 h before), holidays and breaks (free).
 # New, moved or cancelled assessments from today on -> ntfy.
 #
 #   sudo systemctl start eschooling-sync ; journalctl -u eschooling-sync
