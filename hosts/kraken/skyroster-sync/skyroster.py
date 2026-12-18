@@ -289,7 +289,7 @@ def shift_events(days):
                                               (sh["date"][:10], (sh.get("shiftTypeId") or "").upper())) if k in X.work), None)
             tags.append(pay(*split) if split and any(split) else "substituição")
         if sh.get("swapped"):
-            tags.append("troca")
+            tags.append("Troca")
         ext = X.ext.get((sh.get("id") or "").upper()) or X.ext.get(sh["startTime"][:16])
         if ext and any(ext):
             tags.append("A/P " + pay(*ext))   # antecipação/prolongamento (shift extension)
