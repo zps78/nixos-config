@@ -188,7 +188,7 @@ class Extras:
 
     def __init__(self, load=True, emp=None):
         self.codes, self.work, self.ext, self.duty, self.holidays = {}, {}, {}, {}, set()
-        self.off_types, self.work_by_date = set(), {}
+        self.off_types, self.work_by_date, self.type_names = set(), {}, {}
         if not load:
             return
         if emp and "holidays" in PATHS:     # the organisation's observed holidays (not the official list)
@@ -202,6 +202,8 @@ class Extras:
         for t in self._get("shift_types", lambda r: r.get("result", [])):
             if t.get("rosterCode"):
                 self.codes[t["id"].upper()] = t["rosterCode"]
+            if t.get("name"):
+                self.type_names[t["id"].upper()] = t["name"]
             if t.get("shiftOff") or t.get("offShiftType"):
                 self.off_types.add(t["id"].upper())
         for w in self._get("work", lambda r: r.get("result", [])):
@@ -356,7 +358,8 @@ def shift_events(days):
             if OFF_DAYS:
                 tt = trade_tags(sh["date"])    # a day off you got through a trade says so - in the trade colour
                 ev[uid] = dict(summary=code, start=ymd(sh["date"]), end=None, allday=True,
-                               desc=" · ".join(tt), transp="TRANSPARENT",
+                               desc=" · ".join([X.type_names.get((sh.get("shiftTypeId") or "").upper(), "")] + tt).strip(" ·"),
+                               transp="TRANSPARENT",
                                **({"color": COLORS["troca"]} if tt else {}))
             continue
         tags, splits = [], []
