@@ -230,6 +230,15 @@ def pay(bwh, ot):
     return " + ".join(f"{k} {h:g}h" for k, h in (("BHT", bwh), ("TS", ot)) if h)
 
 
+# Event colours (CSS3 names - what DAVx5/Android and Nextcloud understand) for extra shifts:
+# paid from the hours bank, as overtime, or both. CFG["colors"] overrides.
+COLORS = {"BHT": "yellow", "TS": "red", "BHT+TS": "orange", **CFG.get("colors", {})}
+
+
+def pay_color(bwh, ot):
+    return COLORS["BHT+TS"] if bwh and ot else COLORS["BHT"] if bwh else COLORS["TS"] if ot else None
+
+
 def shift_code(sh):
     tid = (sh.get("shiftTypeId") or "").upper()
     code = SHIFT_CODES.get(tid) or X.codes.get(tid)
@@ -283,11 +292,12 @@ def shift_events(days):
                 ev[uid] = dict(summary=code, start=ymd(sh["date"]), end=None, allday=True,
                                desc="Folga (SkyRoster)", transp="TRANSPARENT")
             continue
-        tags = []
+        tags, color = [], None
         if sh.get("replacing"):           # worked through a work request: who pays it
             split = next((X.work[k] for k in ((sh.get("replacementRequestId") or "").upper(), (sh.get("id") or "").upper(),
                                               (sh["date"][:10], (sh.get("shiftTypeId") or "").upper())) if k in X.work), None)
             tags.append(pay(*split) if split and any(split) else "substituição")
+            color = pay_color(*split) if split else None
         if sh.get("swapped"):
             tags.append("Troca")
         ext = X.ext.get((sh.get("id") or "").upper()) or X.ext.get(sh["startTime"][:16])
@@ -295,7 +305,8 @@ def shift_events(days):
             tags.append("A/P " + pay(*ext))   # antecipação/prolongamento (shift extension)
         ev[uid] = dict(summary=code, start=hms(sh["startTime"]), end=hms(sh["endTime"]), allday=False,
                        desc=" · ".join(tags),          # only what the title/time don't say: TS/BHT, troca, A/P
-                       transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"))   # workplace: working shifts only
+                       transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"),   # workplace: working shifts only
+                       **({"color": color} if color else {}))
     return ev
 
 
@@ -417,6 +428,7 @@ def to_ics(uid, e):
              "BEGIN:VEVENT", f"UID:{uid}", "DTSTAMP:" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
              *when, f"SUMMARY:{ics_escape(e['summary'])}", *([f"DESCRIPTION:{ics_escape(e['desc'])}"] if e.get("desc") else []),
              *([f"LOCATION:{ics_escape(e['loc'])}"] if e.get("loc") else []),
+             *([f"COLOR:{e['color']}"] if e.get("color") else []),
              # coordinates for navigation, whatever the shown name: GEO (standard) and
              # Apple's structured location (Calendar/Maps on iOS/macOS); geo = [lat, lon]
              *([f"GEO:{e['geo'][0]};{e['geo'][1]}",
