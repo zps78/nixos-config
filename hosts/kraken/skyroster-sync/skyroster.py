@@ -226,8 +226,8 @@ X = Extras(load=False)
 
 
 def pay(bwh, ot):
-    """'BHT 8 h', 'TS 2 h', 'BHT 4 h + TS 4 h' (hours bank first, then overtime)."""
-    return " + ".join(f"{k} {h:g} h" for k, h in (("BHT", bwh), ("TS", ot)) if h)
+    """'BHT 8h', 'TS 2h', 'BHT 4h + TS 4h' (hours bank first, then overtime)."""
+    return " + ".join(f"{k} {h:g}h" for k, h in (("BHT", bwh), ("TS", ot)) if h)
 
 
 def shift_code(sh):
