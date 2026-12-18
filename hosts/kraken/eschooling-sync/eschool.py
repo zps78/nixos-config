@@ -23,6 +23,7 @@ UA = "eschooling-sync/1.0 (personal calendar)"
 STATE = Path(os.environ.get("ESCHOOL_STATE", "/var/lib/eschooling-sync"))
 TZ = "Europe/Lisbon"
 ALARMS = CFG.get("alarms", ["-P2D", "-P1D"])   # assessments: 48 h and 24 h before
+COLORS = {"lesson": "gray", "assessment": "red", "holiday": "green", **CFG.get("colors", {})}
 
 
 # ---------------------------------------------------------------- school platform
@@ -95,52 +96,63 @@ def details(o, *extra):
 
 
 def build(evals, full):
-    """evals: the plain view (all assessments); full: the view with lessons. -> {uid: event}"""
-    ev = {}
+    """evals: the plain view (all assessments); full: the view with lessons. -> {uid: event}
+    The platform lists every assessment at a placeholder time (08:00/08:30, the start of the
+    school day), not when it happens: an assessment takes over its subject's class block that
+    day (the lesson event is replaced); with no such class that day it becomes all-day."""
     loc = CFG.get("location", "")
-    assessments = [o for o in evals if o.get("category") == "Evaluation"]
-    taken = set()
-    for o in assessments:
-        kind = (o.get("examTypeName") or o.get("evaluationTitle") or o.get("title") or "Avaliação").strip()
-        subj = (o.get("courseName") or "").strip()
-        title = f"{kind}: {subj}" if subj else kind
-        u = uid_of("eval", o["start"][:16], subj, kind)
-        ev[u] = dict(summary=title, start=hms(o["start"]), end=hms(o["end"] or o["start"]), allday=bool(o.get("allDay")),
-                     desc=details(o), loc=loc, transp="OPAQUE", color="red", alarms=ALARMS)
-        taken.add((o["start"][:10], subj))
+    lessons = {}
     for o in full:
         cat = o.get("category")
         if cat in ("Summary", "TeacherActivity"):          # lessons, study room, tutoring
             subj = (o.get("courseName") or o.get("title") or "").strip()
-            if (o["start"][:10], subj) in taken and o.get("hasEvaluation"):
-                continue                                    # the assessment event covers this lesson
             title = subj + (f" ({short_room(o)})" if room(o) else "")
             extra = o.get("evaluationTitle") if o.get("hasEvaluation") else None
-            u = uid_of("lesson", o["start"][:16], subj)
-            ev[u] = dict(summary=title, start=hms(o["start"]), end=hms(o["end"]), allday=False,
-                         desc=details(o, extra), loc=loc, transp="OPAQUE")
-        elif cat in ("FreeDay", "Interruption"):            # holidays, school breaks: free
+            lessons[uid_of("lesson", o["start"][:16], subj)] = dict(
+                summary=title, subj=subj, start=hms(o["start"]), end=hms(o["end"]), allday=False,
+                desc=details(o, extra), loc=loc, transp="OPAQUE", color=COLORS["lesson"])
+    ev = merge_blocks(lessons)                              # back-to-back periods -> one block
+    for o in (o for o in evals if o.get("category") == "Evaluation"):
+        kind = (o.get("examTypeName") or o.get("evaluationTitle") or o.get("title") or "Avaliação").strip()
+        subj = (o.get("courseName") or "").strip()
+        title = f"{kind}: {subj}" if subj else kind
+        day = o["start"][:10].replace("-", "")
+        block = sorted((e["start"], u) for u, e in ev.items()
+                       if not e.get("alarms") and not e["allday"] and e.get("subj") == subj and e["start"][:8] == day)
+        u = uid_of("eval", o["start"][:16], subj, kind)
+        if block:
+            lu = block[0][1]
+            les = ev.pop(lu)                                # the class slot becomes the assessment
+            ev[u] = dict(summary=title, start=les["start"], end=les["end"], allday=False,
+                         desc=" · ".join(p for p in (details(o), les["desc"]) if p), loc=loc,
+                         transp="OPAQUE", color=COLORS["assessment"], alarms=ALARMS)
+        else:
+            ev[u] = dict(summary=title, start=day, end=None, allday=True, desc=details(o), loc=loc,
+                         transp="OPAQUE", color=COLORS["assessment"], alarms=ALARMS)
+    for o in full:
+        cat = o.get("category")
+        if cat in ("FreeDay", "Interruption"):              # holidays, school breaks: free
             u = uid_of(cat, o["start"][:10], o.get("title"))
             label = "Férias" if cat == "Interruption" else "Sem aulas"
             ev[u] = dict(summary=f"{label}: {o.get('title', '').strip()}", start=o["start"][:10].replace("-", ""),
                          end=day_after(o["end"] or o["start"]), allday=True, desc="", transp="TRANSPARENT",
-                         color="green")
-    return merge_blocks(ev)
+                         color=COLORS["holiday"])
+    for e in ev.values():
+        e.pop("subj", None)
+    return ev
 
 
 def merge_blocks(ev):
-    """Back-to-back periods of the same class (same title, details, no reminders) -> one event."""
-    lessons = sorted((e["start"], u) for u, e in ev.items() if not e["allday"] and not e.get("alarms"))
-    out = {u: e for u, e in ev.items() if e["allday"] or e.get("alarms")}
-    cur_u = None
-    for start, u in lessons:
+    """Back-to-back periods of the same class (same title, details) -> one event."""
+    out, cur = {}, None
+    for start, u in sorted((e["start"], u) for u, e in ev.items()):
         e = ev[u]
-        c = out.get(cur_u)
+        c = out.get(cur)
         if c and c["end"] == e["start"] and c["summary"] == e["summary"] and c["desc"] == e["desc"]:
             c["end"] = e["end"]                    # extend the block; its uid stays the first period's
             continue
         out[u] = dict(e)
-        cur_u = u
+        cur = u
     return out
 
 
