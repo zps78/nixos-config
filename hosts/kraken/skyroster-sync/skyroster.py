@@ -692,7 +692,13 @@ if __name__ == "__main__":
             print(f"sync failed ({err!r}); retrying next run - failing for {hours:.1f} h, alert after {GRACE_H:g} h")
     elif cmd == "types":      # skyroster types YYYY-MM-DD [YYYY-MM-DD]
         cmd_types(*sys.argv[2:4])
-    elif cmd == "get":   # development: skyroster.py get /path
-        print(json.dumps(api("GET", sys.argv[2]), indent=1, ensure_ascii=False))
+    elif cmd == "get":   # development: skyroster.py get /path ['{"json": "body"}' -> POST; "@me" = my employee id]
+        body = None
+        if len(sys.argv) > 3:
+            raw = sys.argv[3]
+            if "@me" in raw:
+                raw = raw.replace("@me", api("GET", PATHS["me"])["result"]["userId"])
+            body = json.loads(raw)
+        print(json.dumps(api("POST" if body is not None else "GET", sys.argv[2], body), indent=1, ensure_ascii=False))
     else:
         raise SystemExit(__doc__)
