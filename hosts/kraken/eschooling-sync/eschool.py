@@ -24,6 +24,11 @@ STATE = Path(os.environ.get("ESCHOOL_STATE", "/var/lib/eschooling-sync"))
 TZ = "Europe/Lisbon"
 ALARMS = CFG.get("alarms", ["-P2D", "-P1D"])   # assessments: 48 h and 24 h before
 COLORS = {"lesson": "gray", "assessment": "red", "holiday": "green", **CFG.get("colors", {})}
+# short titles for the phone (CFG "short_subjects" / "short_types"); anything unlisted keeps its name
+SHORT_SUBJ = CFG.get("short_subjects", {})
+SHORT_TYPE = CFG.get("short_types", {})
+short_subj = lambda n: SHORT_SUBJ.get(n, n)
+short_type = lambda n: SHORT_TYPE.get(n, n)
 
 
 # ---------------------------------------------------------------- school platform
@@ -106,16 +111,17 @@ def build(evals, full):
         cat = o.get("category")
         if cat in ("Summary", "TeacherActivity"):          # lessons, study room, tutoring
             subj = (o.get("courseName") or o.get("title") or "").strip()
-            title = subj + (f" ({short_room(o)})" if room(o) else "")
+            title = short_subj(subj)                        # room, teacher, full name -> description
             extra = o.get("evaluationTitle") if o.get("hasEvaluation") else None
+            extra = " · ".join(x for x in ((subj if title != subj else None), extra) if x) or None
             lessons[uid_of("lesson", o["start"][:16], subj)] = dict(
-                summary=title, subj=subj, start=hms(o["start"]), end=hms(o["end"]), allday=False,
+                summary=title, subj=subj, info=details(o), start=hms(o["start"]), end=hms(o["end"]), allday=False,
                 desc=details(o, extra), loc=loc, transp="OPAQUE", color=COLORS["lesson"])
     ev = merge_blocks(lessons)                              # back-to-back periods -> one block
     for o in (o for o in evals if o.get("category") == "Evaluation"):
         kind = (o.get("examTypeName") or o.get("evaluationTitle") or o.get("title") or "Avaliação").strip()
         subj = (o.get("courseName") or "").strip()
-        title = f"{kind}: {subj}" if subj else kind
+        title = f"{short_type(kind)} {short_subj(subj)}".strip()     # e.g. "Teste Mat"
         day = o["start"][:10].replace("-", "")
         block = sorted((e["start"], u) for u, e in ev.items()
                        if not e.get("alarms") and not e["allday"] and e.get("subj") == subj and e["start"][:8] == day)
@@ -124,10 +130,11 @@ def build(evals, full):
             lu = block[0][1]
             les = ev.pop(lu)                                # the class slot becomes the assessment
             ev[u] = dict(summary=title, start=les["start"], end=les["end"], allday=False,
-                         desc=" · ".join(p for p in (details(o), les["desc"]) if p), loc=loc,
+                         desc=" · ".join(p for p in (f"{kind}: {subj}", les.get("info")) if p), loc=loc,
                          transp="OPAQUE", color=COLORS["assessment"], alarms=ALARMS)
         else:
-            ev[u] = dict(summary=title, start=day, end=None, allday=True, desc=details(o), loc=loc,
+            ev[u] = dict(summary=title, start=day, end=None, allday=True,
+                         desc=" · ".join(p for p in (f"{kind}: {subj}", details(o)) if p), loc=loc,
                          transp="OPAQUE", color=COLORS["assessment"], alarms=ALARMS)
     for o in full:
         cat = o.get("category")
@@ -139,6 +146,7 @@ def build(evals, full):
                          color=COLORS["holiday"])
     for e in ev.values():
         e.pop("subj", None)
+        e.pop("info", None)
     return ev
 
 
