@@ -297,7 +297,8 @@ class Google:
 
     def req(self, method, path, body=None, ok=()):
         for attempt in range(6):
-            r = urllib.request.Request(f"{self.API}/calendars/{self.cal}/events{path}", method=method,
+            sep = "&" if "?" in path else "?"
+            r = urllib.request.Request(f"{self.API}/calendars/{self.cal}/events{path}{sep}sendUpdates=none", method=method,
                                        data=json.dumps(body).encode() if body is not None else None,
                                        headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json",
                                                 "User-Agent": UA})
