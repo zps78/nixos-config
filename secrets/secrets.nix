@@ -145,4 +145,10 @@ in
   # ... and its private config (JSON): the roster system's login server, client,
   # API address/paths and shift-type ids - kept out of the public repo.
   "skyroster-config.age".publicKeys = [ zp-personal kraken-host ];
+
+  # kraken's school calendar sync (hosts/kraken/eschooling-sync.nix): the school
+  # platform login - line 1 username, line 2 password, nothing else.
+  "eschooling-login.age".publicKeys = [ zp-personal kraken-host ];
+  # ... and its private config (JSON): platform URL, school address, calendar name.
+  "eschooling-config.age".publicKeys = [ zp-personal kraken-host ];
 }
