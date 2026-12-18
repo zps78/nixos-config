@@ -186,10 +186,18 @@ class Extras:
     BHT vs overtime TS) for substitutions, extensions and duties. Any list that fails to
     load just means plainer labels - never a failed sync."""
 
-    def __init__(self, load=True):
-        self.codes, self.work, self.ext, self.duty = {}, {}, {}, {}
+    def __init__(self, load=True, emp=None):
+        self.codes, self.work, self.ext, self.duty, self.holidays = {}, {}, {}, {}, set()
         if not load:
             return
+        if emp and "holidays" in PATHS:     # the organisation's observed holidays (not the official list)
+            try:
+                r = api("POST", PATHS["holidays"], {"employeeIds": [emp]})
+                for lst in (r.get("result") or {}).values():
+                    for h in lst:
+                        self.holidays.add((h.get("observed") or h["dateTime"])[:10])
+            except Exception as e:
+                print(f"note: holidays unavailable ({e!r}) - no holiday colour")
         for t in self._get("shift_types", lambda r: r.get("result", [])):
             if t.get("rosterCode"):
                 self.codes[t["id"].upper()] = t["rosterCode"]
@@ -230,13 +238,24 @@ def pay(bwh, ot):
     return " + ".join(f"{k} {h:g}h" for k, h in (("BHT", bwh), ("TS", ot)) if h)
 
 
-# Event colours (CSS3 names - what DAVx5/Android and Nextcloud understand) for extra shifts:
-# paid from the hours bank, as overtime, or both. CFG["colors"] overrides.
-COLORS = {"BHT": "yellow", "TS": "red", "BHT+TS": "orange", **CFG.get("colors", {})}
+# Event colours (CSS3 names - what DAVx5/Android and Nextcloud understand), first match wins:
+# any TS (overtime, also partly BHT or an A/P paid as TS) > BHT only > work on an observed
+# holiday > Troca > any other work. Days off and leave keep the calendar's colour.
+# CFG["colors"] overrides any of these.
+COLORS = {"TS": "red", "BHT": "yellow", "holiday": "orange", "troca": "green", "work": "blue", **CFG.get("colors", {})}
 
 
-def pay_color(bwh, ot):
-    return COLORS["BHT+TS"] if bwh and ot else COLORS["BHT"] if bwh else COLORS["TS"] if ot else None
+def work_color(splits, holiday=False, swapped=False):
+    """splits: [(bwh, ot), ...] for the shift (substitution, A/P)."""
+    if any(ot for _, ot in splits):
+        return COLORS["TS"]
+    if any(b for b, _ in splits):
+        return COLORS["BHT"]
+    if holiday:
+        return COLORS["holiday"]
+    if swapped:
+        return COLORS["troca"]
+    return COLORS["work"]
 
 
 def shift_code(sh):
@@ -292,21 +311,23 @@ def shift_events(days):
                 ev[uid] = dict(summary=code, start=ymd(sh["date"]), end=None, allday=True,
                                desc="Folga (SkyRoster)", transp="TRANSPARENT")
             continue
-        tags, color = [], None
+        tags, splits = [], []
         if sh.get("replacing"):           # worked through a work request: who pays it
             split = next((X.work[k] for k in ((sh.get("replacementRequestId") or "").upper(), (sh.get("id") or "").upper(),
                                               (sh["date"][:10], (sh.get("shiftTypeId") or "").upper())) if k in X.work), None)
             tags.append(pay(*split) if split and any(split) else "substituição")
-            color = pay_color(*split) if split else None
+            splits.append(split or (0, 0))
         if sh.get("swapped"):
             tags.append("Troca")
         ext = X.ext.get((sh.get("id") or "").upper()) or X.ext.get(sh["startTime"][:16])
         if ext and any(ext):
             tags.append("A/P " + pay(*ext))   # antecipação/prolongamento (shift extension)
+            splits.append(ext)
+        color = work_color(splits, sh["date"][:10] in X.holidays, sh.get("swapped"))
         ev[uid] = dict(summary=code, start=hms(sh["startTime"]), end=hms(sh["endTime"]), allday=False,
                        desc=" · ".join(tags),          # only what the title/time don't say: TS/BHT, troca, A/P
                        transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"),   # workplace: working shifts only
-                       **({"color": color} if color else {}))
+                       color=color)
     return ev
 
 
@@ -351,8 +372,9 @@ def request_events(r, nums):
     pend = " (pendente)" if r.get("status") == "PENDING" else ""
     split = X.duty.get(r["requestId"].upper())
     desc = r["typeName"] + (" · " + pay(*split) if split and any(split) else "")
+    dcol = {"color": work_color([split])} if split and any(split) else {}   # duty paid as TS/BHT: red/yellow
     if r.get("isTimeBased"):
-        return [(uid, dict(summary=name + pend, start=hms(s), end=hms(e), allday=False, desc=desc, transp="OPAQUE"))]
+        return [(uid, dict(summary=name + pend, start=hms(s), end=hms(e), allday=False, desc=desc, transp="OPAQUE", **dcol))]
     if any((r["requestId"], dd) in nums for dd in days_of(r)):   # numbered: one event per day (F01, F02, ...)
         out = []
         for dd in days_of(r):
@@ -363,7 +385,7 @@ def request_events(r, nums):
         return out
     last = time.strptime(e[:10], "%Y-%m-%d")           # whole days: all-day event, DTEND is exclusive
     endx = time.strftime("%Y%m%d", time.localtime(time.mktime(last) + 36 * 3600))
-    return [(uid, dict(summary=name + pend, start=ymd(s), end=endx, allday=True, desc=desc, transp="OPAQUE"))]
+    return [(uid, dict(summary=name + pend, start=ymd(s), end=endx, allday=True, desc=desc, transp="OPAQUE", **dcol))]
 
 
 def collect(emp, start, end):
@@ -374,7 +396,7 @@ def collect(emp, start, end):
     req_from = oldest request date the lists return (they only hold recent requests, so
     older leave events are never deleted for being absent)."""
     global X
-    X = Extras()
+    X = Extras(emp=emp)
     ev, covered = {}, set()
     for a, b in months(start, end):
         days = roster_days(emp, a, b)
