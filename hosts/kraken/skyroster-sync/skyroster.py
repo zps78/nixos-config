@@ -176,13 +176,63 @@ FULL_FROM = os.environ.get("SKYROSTER_FULL_FROM", "2026-01-01")
 FULL_FUTURE = int(os.environ.get("SKYROSTER_FULL_FUTURE_DAYS", "120"))
 OFF_DAYS = os.environ.get("SKYROSTER_OFF_DAYS", "1") == "1"   # DC/DS as all-day "free" events
 
-# shift type id -> code as the web app shows it (CFG["shift_codes"]). Unknown types fall
-# back to a code built from the start time (M = before 12:00, T = 12-21, N = 22+).
+# Shift codes: CFG["shift_codes"] overrides > the system's own codes (shift types list,
+# PATHS["shift_types"]) > a code built from the start time (M <12:00, T 12-21, N 22+).
 SHIFT_CODES = {k.upper(): v for k, v in CFG.get("shift_codes", {}).items()}
 
 
+class Extras:
+    """Optional per-run data: official shift codes and who pays the extra hours (hours bank
+    BHT vs overtime TS) for substitutions, extensions and duties. Any list that fails to
+    load just means plainer labels - never a failed sync."""
+
+    def __init__(self, load=True):
+        self.codes, self.work, self.ext, self.duty = {}, {}, {}, {}
+        if not load:
+            return
+        for t in self._get("shift_types", lambda r: r.get("result", [])):
+            if t.get("rosterCode"):
+                self.codes[t["id"].upper()] = t["rosterCode"]
+        for w in self._get("work", lambda r: r.get("result", [])):
+            if (w.get("requestStatus") or w.get("status")) != "APPROVED":
+                continue
+            v = (w.get("bwhHours") or 0, w.get("otHours") or 0)
+            for k in (w.get("id"), w.get("shiftId")):
+                if k:
+                    self.work[k.upper()] = v
+            self.work[(w["date"][:10], (w.get("nextShiftTypeId") or "").upper())] = v
+        for x in self._get("extensions", lambda r: r if isinstance(r, list) else r.get("result", [])):
+            if x.get("status") != "APPROVED":
+                continue
+            v = (x.get("bwhHours") or 0, x.get("overtimeHours") or x.get("otHours") or 0)
+            if x.get("shiftId"):
+                self.ext[x["shiftId"].upper()] = v
+            self.ext[x["shiftStartDateTime"][:16]] = v
+        for x in self._get("duty_all", lambda r: r.get("items") or (r.get("result") or {}).get("items") or []):
+            self.duty[x["id"].upper()] = (x.get("bwhHours") or 0, x.get("otHours") or 0)
+
+    @staticmethod
+    def _get(key, pick):
+        if key not in PATHS:
+            return []
+        try:
+            return pick(api("GET", PATHS[key])) or []
+        except Exception as e:
+            print(f"note: {key} unavailable ({e!r}) - plainer labels")
+            return []
+
+
+X = Extras(load=False)
+
+
+def pay(bwh, ot):
+    """'BHT 8 h', 'TS 2 h', 'BHT 4 h + TS 4 h' (hours bank first, then overtime)."""
+    return " + ".join(f"{k} {h:g} h" for k, h in (("BHT", bwh), ("TS", ot)) if h)
+
+
 def shift_code(sh):
-    code = SHIFT_CODES.get((sh.get("shiftTypeId") or "").upper())
+    tid = (sh.get("shiftTypeId") or "").upper()
+    code = SHIFT_CODES.get(tid) or X.codes.get(tid)
     if code:
         return code
     if sh.get("shiftOff"):
@@ -232,55 +282,106 @@ def shift_events(days):
             if OFF_DAYS:
                 ev[uid] = dict(summary=code, start=ymd(sh["date"]), end=None, allday=True,
                                desc="Folga (SkyRoster)", transp="TRANSPARENT")
-        else:
-            ev[uid] = dict(summary=code, start=hms(sh["startTime"]), end=hms(sh["endTime"]), allday=False,
-                           desc=(f"{CFG['place']} · " if CFG.get("place") else "")
-                                + f"SkyRoster {code}, {sh['startTime'][11:16]}-{sh['endTime'][11:16]}"
-                                + (" (troca)" if sh.get("swapped") else "") + (" (substituição)" if sh.get("replacing") else ""),
-                           transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"))   # workplace: working shifts only
+            continue
+        tags = []
+        if sh.get("replacing"):           # worked through a work request: who pays it
+            split = next((X.work[k] for k in ((sh.get("replacementRequestId") or "").upper(), (sh.get("id") or "").upper(),
+                                              (sh["date"][:10], (sh.get("shiftTypeId") or "").upper())) if k in X.work), None)
+            tags.append(pay(*split) if split and any(split) else "substituição")
+        if sh.get("swapped"):
+            tags.append("troca")
+        ext = X.ext.get((sh.get("id") or "").upper()) or X.ext.get(sh["startTime"][:16])
+        if ext and any(ext):
+            tags.append("extensão " + pay(*ext))
+        ev[uid] = dict(summary=code, start=hms(sh["startTime"]), end=hms(sh["endTime"]), allday=False,
+                       desc=(f"{CFG['place']} · " if CFG.get("place") else "")
+                            + f"SkyRoster {code}, {sh['startTime'][11:16]}-{sh['endTime'][11:16]}"
+                            + "".join(" · " + t for t in tags),
+                       transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"))   # workplace: working shifts only
     return ev
 
 
-def request_event(r):
-    """(uid, event) for a leave/duty request; event None if cancelled/rejected."""
+def days_of(r):
+    """Calendar days (YYYY-MM-DD) a whole-day request covers."""
+    t = time.mktime(time.strptime(r["startDateTime"][:10] + " 12", "%Y-%m-%d %H"))
+    last = r["endDateTime"][:10]
+    out = []
+    while time.strftime("%Y-%m-%d", time.localtime(t)) <= last:
+        out.append(time.strftime("%Y-%m-%d", time.localtime(t)))
+        t += 86400
+    return out
+
+
+def numbering(reqs):
+    """{(requestId, YYYY-MM-DD): "F01"} - a running count per year and prefix for the types in
+    CFG["numbered_leave"] ({"<type number>": "<prefix>"}), e.g. vacation days F01, F02, ..."""
+    num_types = CFG.get("numbered_leave", {})
+    days = []
+    for r in reqs:
+        n = r["typeName"].partition(" - ")[0].strip()
+        if n in num_types and r.get("status") in ("APPROVED", "PENDING") and not r.get("isTimeBased"):
+            days += [(dd, num_types[n], r["requestId"]) for dd in days_of(r)]
+    out, count = {}, {}
+    for dd, prefix, rid in sorted(days):
+        k = (dd[:4], prefix)
+        count[k] = count.get(k, 0) + 1
+        out[(rid, dd)] = f"{prefix}{count[k]:02d}"
+    return out
+
+
+def request_events(r, nums):
+    """[(uid, event or None)] for a leave/duty request (None = cancelled/rejected: delete)."""
     uid = f"skyroster-req-{r['requestId'].lower()}"
     if r.get("status") not in ("APPROVED", "PENDING"):
-        return uid, None
+        return [(uid, None)]
     s, e = r["startDateTime"], r["endDateTime"]
     # title = short code from CFG["leave_codes"] ({"<type number>": "<code>"}, keyed by the
     # type number before " - "); unknown types keep their name. Full name -> description.
     num, _, rest = r["typeName"].partition(" - ")
     name = CFG.get("leave_codes", {}).get(num.strip()) or (rest or r["typeName"])
-    if r.get("status") == "PENDING":
-        name += " (pendente)"
+    pend = " (pendente)" if r.get("status") == "PENDING" else ""
+    split = X.duty.get(r["requestId"].upper())
+    desc = r["typeName"] + (" · " + pay(*split) if split and any(split) else "")
     if r.get("isTimeBased"):
-        return uid, dict(summary=name, start=hms(s), end=hms(e), allday=False, desc=r["typeName"], transp="OPAQUE")
+        return [(uid, dict(summary=name + pend, start=hms(s), end=hms(e), allday=False, desc=desc, transp="OPAQUE"))]
+    if any((r["requestId"], dd) in nums for dd in days_of(r)):   # numbered: one event per day (F01, F02, ...)
+        out = []
+        for dd in days_of(r):
+            nxt = time.strftime("%Y%m%d", time.localtime(time.mktime(time.strptime(dd + " 12", "%Y-%m-%d %H")) + 86400))
+            out.append((f"{uid}-{dd.replace('-', '')}",
+                        dict(summary=nums.get((r["requestId"], dd), name) + pend, start=dd.replace("-", ""), end=nxt,
+                             allday=True, desc=desc, transp="OPAQUE")))
+        return out
     last = time.strptime(e[:10], "%Y-%m-%d")           # whole days: all-day event, DTEND is exclusive
     endx = time.strftime("%Y%m%d", time.localtime(time.mktime(last) + 36 * 3600))
-    return uid, dict(summary=name, start=ymd(s), end=endx, allday=True, desc=r["typeName"], transp="OPAQUE")
+    return [(uid, dict(summary=name + pend, start=ymd(s), end=endx, allday=True, desc=desc, transp="OPAQUE"))]
 
 
 def collect(emp, start, end):
     """Everything in start..end plus what each part of it may delete:
     covered = months (YYYYMM) that returned shifts - only there may missing day events be deleted
     (a month without data = not published yet or a hiccup, never "all removed");
-    cancelled = request uids SkyRoster now reports as cancelled/rejected;
+    cancelled = request uids SkyRoster now reports as cancelled/rejected (incl. their per-day events);
     req_from = oldest request date the lists return (they only hold recent requests, so
     older leave events are never deleted for being absent)."""
+    global X
+    X = Extras()
     ev, covered = {}, set()
     for a, b in months(start, end):
         days = roster_days(emp, a, b)
         if any(d.get("shift") for d in days):
             covered.add(a[:7].replace("-", ""))
         ev.update(shift_events(days))
+    reqs = requests_list()
+    nums = numbering(reqs)
     cancelled, req_from = set(), None
-    for r in requests_list():
+    for r in reqs:
         req_from = min(req_from or r["startDateTime"][:10], r["startDateTime"][:10])
-        uid, e = request_event(r)
-        if e is None:
-            cancelled.add(uid)
-        elif not (r["endDateTime"][:10] < start or r["startDateTime"][:10] > end):
-            ev[uid] = e
+        for uid, e in request_events(r, nums):
+            if e is None:
+                cancelled.add(uid)
+            elif start.replace("-", "") <= e["start"][:8] <= end.replace("-", ""):
+                ev[uid] = e
     return ev, covered, cancelled, (req_from or "9999-12-31").replace("-", "")
 
 
@@ -354,7 +455,7 @@ class CalDAV:
         if st == 404:
             self.req("MKCALENDAR", self.cal, f"""<?xml version="1.0" encoding="utf-8"?>
 <c:mkcalendar xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:set><d:prop>
-<d:displayname>{os.environ.get("SKYROSTER_CALENDAR_NAME", "NAV")}</d:displayname>
+<d:displayname>{os.environ.get("SKYROSTER_CALENDAR_NAME", "SkyRoster")}</d:displayname>
 <c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set>
 </d:prop></d:set></c:mkcalendar>""", {"Content-Type": "application/xml"})
             print("created calendar", self.cal)
@@ -417,6 +518,8 @@ def months(frm, to):
 
 def cmd_types(frm, to=None):
     """List shift types and leave/duty types seen in frm..to, with counts (to fill the config's codes)."""
+    global X
+    X = Extras()
     to = to or time.strftime("%Y-%m-%d", time.localtime(time.time() + FULL_FUTURE * 86400))
     emp = api("GET", PATHS["me"])["result"]["userId"]
     shifts = {}
@@ -432,7 +535,7 @@ def cmd_types(frm, to=None):
             t["last"] = sh["date"][:10]
     print(f"SHIFT TYPES {frm}..{to}")
     for k, t in sorted(shifts.items(), key=lambda kv: -kv[1]["n"]):
-        code = SHIFT_CODES.get(k) or "(not in config: shown as " + shift_code({"shiftTypeId": k, "shiftOff": t["off"], "startTime": "0000-00-00T" + sorted(t["times"])[0][:5]}) + ")"
+        code = SHIFT_CODES.get(k) or X.codes.get(k) or "(no code: shown as " + shift_code({"shiftTypeId": k, "shiftOff": t["off"], "startTime": "0000-00-00T" + sorted(t["times"])[0][:5]}) + ")"
         print(f"  {k}  {code:<28} off={str(t['off']):<5} x{t['n']:<4} {', '.join(sorted(t['times']))}  ({t['first']}..{t['last']})")
     kinds = {}
     for r in requests_list():
@@ -479,7 +582,7 @@ def cmd_sync(full=False, dry=False):
 
     def may_delete(u, e):
         if u.startswith("skyroster-req-"):
-            return u in cancelled or e["start"][:8] >= req_from
+            return any(u == c or u.startswith(c + "-") for c in cancelled) or e["start"][:8] >= req_from
         return e["start"][:6] in covered
 
     changed = [u for u in new if oldev.get(u) != new[u]]

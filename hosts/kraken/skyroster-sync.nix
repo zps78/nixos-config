@@ -1,7 +1,7 @@
 # ../../hosts/kraken/skyroster-sync.nix
 #
-# Work roster (SkyRoster) -> Nextcloud calendar "NAV" (URL .../calendars/zp/roster/;
-# display name renamed 2026-12-17) (2026-12-17). Hourly (today-15..+60 days)
+# Work roster (SkyRoster) -> Nextcloud calendar "SkyRoster" (URL .../calendars/zp/roster/;
+# display name; "NAV" is kept for the work Outlook calendar) (2026-12-17). Hourly (today-15..+60 days)
 # and nightly at 02:00 (2026-01-01..+120 days, SkyRoster back-fills the year):
 # fetch my roster (shifts, days off, approved/pending leave and duties) and
 # mirror it into the calendar - one event per
