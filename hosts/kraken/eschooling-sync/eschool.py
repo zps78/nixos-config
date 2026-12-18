@@ -148,6 +148,14 @@ def build(evals, full):
             ev[u] = dict(summary=f"{label}: {o.get('title', '').strip()}", start=o["start"][:10].replace("-", ""),
                          end=day_after(o["end"] or o["start"]), allday=True, desc="", transp="TRANSPARENT",
                          color=COLORS["holiday"])
+    # fixed dates from outside the platform (e.g. national exams, results): CFG "fixed_events"
+    # [{"summary", "start": "YYYYMMDD[THHMMSS]", "end", "color", "desc", "alarms": bool, "free": bool}]
+    for f in CFG.get("fixed_events", []):
+        allday = "T" not in f["start"]
+        u = uid_of("fixed", f["summary"], f["start"])
+        ev[u] = dict(summary=f["summary"], start=f["start"], end=f.get("end"), allday=allday, desc=f.get("desc", ""),
+                     loc="" if allday else loc, transp="TRANSPARENT" if f.get("free") else "OPAQUE",
+                     color=f.get("color"), **({"alarms": ALARMS} if f.get("alarms") else {}))
     for e in ev.values():
         e.pop("subj", None)
         e.pop("info", None)
@@ -272,7 +280,7 @@ def ntfy(title, body):
 # credential "google" ($GOOGLE_SA_KEY). The calendar is shared with the account's email.
 # Only events with our ids (derived from the CalDAV uids) are ever written or deleted.
 
-GCOLOR = {"gray": "8", "red": "11", "green": "10"}       # Graphite, Tomato, Basil
+GCOLOR = {"gray": "8", "red": "11", "green": "10", "yellow": "5", "orange": "6"}   # Graphite, Tomato, Basil, Banana, Tangerine
 
 
 class Google:
