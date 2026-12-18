@@ -151,4 +151,9 @@ in
   "eschooling-login.age".publicKeys = [ zp-personal kraken-host ];
   # ... and its private config (JSON): platform URL, school address, calendar name.
   "eschooling-config.age".publicKeys = [ zp-personal kraken-host ];
+
+  # kraken's Google Calendar writer: a service account's JSON key (Google Cloud project
+  # kraken-calendar, account calendar-sync). The target calendar is shared with its
+  # email ("Make changes to events"); revoke there or delete the key in the console.
+  "google-calendar-sa.age".publicKeys = [ zp-personal kraken-host ];
 }

@@ -267,6 +267,106 @@ def ntfy(title, body):
         print("ntfy failed:", e)
 
 
+# ---------------------------------------------------------------- Google Calendar (optional mirror)
+# CFG "google": {"calendar_id": "...@group.calendar.google.com"}; service-account JSON key in
+# credential "google" ($GOOGLE_SA_KEY). The calendar is shared with the account's email.
+# Only events with our ids (derived from the CalDAV uids) are ever written or deleted.
+
+GCOLOR = {"gray": "8", "red": "11", "green": "10"}       # Graphite, Tomato, Basil
+
+
+class Google:
+    API = "https://www.googleapis.com/calendar/v3"
+
+    def __init__(self, cal_id):
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import padding
+        key = json.loads(cred("GOOGLE_SA_KEY", "google").read_text())
+        b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=")
+        now = int(time.time())
+        head = b64(json.dumps({"alg": "RS256", "typ": "JWT"}).encode())
+        claim = b64(json.dumps({"iss": key["client_email"], "scope": "https://www.googleapis.com/auth/calendar.events",
+                                "aud": key["token_uri"], "iat": now, "exp": now + 3600}).encode())
+        pk = serialization.load_pem_private_key(key["private_key"].encode(), password=None)
+        sig = b64(pk.sign(head + b"." + claim, padding.PKCS1v15(), hashes.SHA256()))
+        body = urllib.parse.urlencode({"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+                                       "assertion": (head + b"." + claim + b"." + sig).decode()}).encode()
+        with urllib.request.urlopen(urllib.request.Request(key["token_uri"], data=body), timeout=30) as r:
+            self.token = json.load(r)["access_token"]
+        self.cal = urllib.parse.quote(cal_id, safe="")
+
+    def req(self, method, path, body=None, ok=()):
+        for attempt in range(6):
+            r = urllib.request.Request(f"{self.API}/calendars/{self.cal}/events{path}", method=method,
+                                       data=json.dumps(body).encode() if body is not None else None,
+                                       headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json",
+                                                "User-Agent": UA})
+            try:
+                with urllib.request.urlopen(r, timeout=60) as resp:
+                    return resp.status
+            except urllib.error.HTTPError as e:
+                if e.code in ok:
+                    return e.code
+                if e.code in (403, 429, 500, 503) and attempt < 5:   # rate limits / hiccups: back off
+                    time.sleep(2 ** attempt)
+                    continue
+                raise RuntimeError(f"Google {method} {path}: HTTP {e.code} {e.read()[:200]!r}")
+
+    @staticmethod
+    def gid(uid):
+        return "kr" + uid.removeprefix("eschool-")         # base32hex-safe: lowercase hex
+
+    @staticmethod
+    def body(uid, e):
+        if e["allday"]:
+            st = f"{e['start'][:4]}-{e['start'][4:6]}-{e['start'][6:8]}"
+            en = e["end"] or day_after(st)
+            when = {"start": {"date": st}, "end": {"date": f"{en[:4]}-{en[4:6]}-{en[6:8]}"}}
+        else:
+            iso = lambda v: f"{v[:4]}-{v[4:6]}-{v[6:8]}T{v[9:11]}:{v[11:13]}:{v[13:15]}"
+            when = {"start": {"dateTime": iso(e["start"]), "timeZone": TZ}, "end": {"dateTime": iso(e["end"]), "timeZone": TZ}}
+        return {"id": Google.gid(uid), "summary": e["summary"], "description": e.get("desc", ""),
+                "location": e.get("loc", ""), **when, "status": "confirmed",
+                "transparency": "transparent" if e["transp"] == "TRANSPARENT" else "opaque",
+                **({"colorId": GCOLOR[e["color"]]} if e.get("color") in GCOLOR else {}),
+                "reminders": {"useDefault": False, "overrides": []},
+                "extendedProperties": {"private": {"source": "kraken-eschool"}}}
+
+    def upsert(self, uid, e):
+        b = self.body(uid, e)
+        if self.req("PUT", "/" + b["id"], b, ok=(404,)) == 404:      # not there yet: create with our id
+            if self.req("POST", "", b, ok=(409,)) == 409:            # id existed before (deleted): revive it
+                self.req("PUT", "/" + b["id"], b)
+
+    def delete(self, uid):
+        self.req("DELETE", "/" + self.gid(uid), ok=(404, 410))
+
+
+def push_google(new):
+    """Mirror `new` into the Google calendar; only our own events, only what changed."""
+    g = CFG.get("google") or {}
+    if not g.get("calendar_id"):
+        return
+    sf = STATE / "google.json"
+    old = json.loads(sf.read_text()) if sf.exists() else {}
+    want = {u: hashlib.sha1(json.dumps(e, sort_keys=True).encode()).hexdigest() for u, e in new.items()}
+    api = Google(g["calendar_id"])
+    done = dict(old)
+    try:
+        for u in new:
+            if old.get(u) != want[u]:
+                api.upsert(u, new[u])
+                done[u] = want[u]
+        for u in [u for u in old if u not in new]:
+            api.delete(u)
+            done.pop(u, None)
+    finally:                                                    # remember progress even if a call failed
+        tmp = sf.with_suffix(".tmp")
+        tmp.write_text(json.dumps(done))
+        os.replace(tmp, sf)
+    print(f"google: {sum(1 for u in new if old.get(u) != want[u])} written, {len([u for u in old if u not in new])} deleted")
+
+
 # ---------------------------------------------------------------- sync
 
 def cmd_sync(dry=False):
@@ -309,6 +409,10 @@ def cmd_sync(dry=False):
     tmp.write_text(json.dumps({"events": new, "updated": int(time.time())}))
     os.replace(tmp, sf)
     print(f"synced {len(new)} events ({len(changed)} written, {len(gone)} deleted)")
+    try:
+        push_google(new)
+    except Exception as e:                       # Nextcloud is done; a lasting Google problem still alerts (grace)
+        raise RuntimeError(f"google mirror failed: {e!r}")
 
     # new / moved / cancelled assessments from today on -> ntfy (not on the first run)
     if old is None:

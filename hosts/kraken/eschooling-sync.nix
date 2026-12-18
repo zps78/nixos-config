@@ -4,7 +4,10 @@
 # to the school platform, fetch the current school year's annual calendar and mirror
 # it - lessons (subject, room, teacher; back-to-back periods merged), assessments
 # (red, reminders 48 h and 24 h before), holidays and breaks (free).
-# New, moved or cancelled assessments from today on -> ntfy.
+# New, moved or cancelled assessments from today on -> ntfy. The same events are mirrored
+# into a shared Google calendar (id in the private config) through a service account
+# (secrets/google-calendar-sa.age) that the calendar is shared with; only events carrying
+# our ids/marker are ever written or deleted there.
 #
 #   sudo systemctl start eschooling-sync ; journalctl -u eschooling-sync
 #
@@ -17,10 +20,12 @@
 
 let
   script = ./eschooling-sync/eschool.py;
+  python = pkgs.python3.withPackages (p: [ p.cryptography ]);   # RS256 for the Google service account
 in
 {
   age.secrets.eschooling-config.file = ../../secrets/eschooling-config.age;   # root 0400
   age.secrets.eschooling-login.file = ../../secrets/eschooling-login.age;     # root 0400
+  age.secrets.google-calendar-sa.file = ../../secrets/google-calendar-sa.age; # root 0400
 
   systemd.services.eschooling-sync = {
     description = "School calendar -> Nextcloud calendar sync";
@@ -34,13 +39,14 @@ in
     };
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${pkgs.python3}/bin/python3 -I ${script} sync";
+      ExecStart = "${python}/bin/python3 -I ${script} sync";
       StateDirectory = "eschooling-sync";
       StateDirectoryMode = "0700";
       LoadCredential = [
         "config:${config.age.secrets.eschooling-config.path}"
         "login:${config.age.secrets.eschooling-login.path}"
         "nextcloud:${config.age.secrets.skyroster-nextcloud.path}"
+        "google:${config.age.secrets.google-calendar-sa.path}"
       ] ++ lib.optional config.myServices.alerts.enable "ntfy-topic:${config.age.secrets.ntfy-topic.path}";
       TimeoutStartSec = "10min";
       NoNewPrivileges = true;
