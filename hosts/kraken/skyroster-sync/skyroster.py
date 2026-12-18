@@ -360,14 +360,16 @@ def shift_events(days):
         tags, splits = [], []
         given = first_given_type(sh["date"]) if sh.get("swapped") else None
         if given:
-            # Supplementary work (TS/BHT) = working on one's own rest day; a trade only decides
-            # who works when. Gave away a rest day (DC/DS) for a shift -> I now work on my rest
-            # day: supplementary, paid per the work request attached to that day. Gave away a
-            # normal working day -> normal work, whatever request the system moved onto it.
-            if given in X.off_types:
+            # Supplementary work (TS/BHT) = working on one's own rest day at the company's
+            # request; a trade only decides who works when. It is mine only if I gave away a
+            # rest day (DC/DS) AND took a shift that was itself supplementary (carries a work
+            # request) - paid per that request. Anything else is a plain trade: a normal working
+            # day given away, or a colleague's regular rotation shift taken on my rest day.
+            if given in X.off_types and sh.get("replacing"):
                 split = X.work_by_date.get(sh["date"][:10])
-                tags.append(pay(*split) if split and any(split) else "dia de descanso")
-                splits.append(split or (0, 0))
+                if split and any(split):
+                    tags.append(pay(*split))
+                    splits.append(split)
         elif sh.get("replacing"):         # worked through my own work request: who pays it
             split = next((X.work[k] for k in ((sh.get("replacementRequestId") or "").upper(), (sh.get("id") or "").upper(),
                                               (sh["date"][:10], (sh.get("shiftTypeId") or "").upper())) if k in X.work), None)
