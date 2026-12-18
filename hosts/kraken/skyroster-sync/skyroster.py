@@ -188,7 +188,7 @@ class Extras:
 
     def __init__(self, load=True, emp=None):
         self.codes, self.work, self.ext, self.duty, self.holidays = {}, {}, {}, {}, set()
-        self.off_types, self.work_by_date, self.type_names = set(), {}, {}
+        self.off_types, self.work_by_date, self.type_names, self.trades = set(), {}, {}, {}
         if not load:
             return
         if emp and "holidays" in PATHS:     # the organisation's observed holidays (not the official list)
