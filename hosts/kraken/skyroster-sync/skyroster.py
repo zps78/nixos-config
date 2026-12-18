@@ -356,7 +356,7 @@ def shift_events(days):
             if OFF_DAYS:
                 tt = trade_tags(sh["date"])    # a day off you got through a trade says so - in the trade colour
                 ev[uid] = dict(summary=code, start=ymd(sh["date"]), end=None, allday=True,
-                               desc=" · ".join(tt) if tt else "Folga (SkyRoster)", transp="TRANSPARENT",
+                               desc=" · ".join(tt), transp="TRANSPARENT",
                                **({"color": COLORS["troca"]} if tt else {}))
             continue
         tags, splits = [], []
