@@ -294,9 +294,7 @@ def shift_events(days):
         if ext and any(ext):
             tags.append("A/P " + pay(*ext))   # antecipação/prolongamento (shift extension)
         ev[uid] = dict(summary=code, start=hms(sh["startTime"]), end=hms(sh["endTime"]), allday=False,
-                       desc=(f"{CFG['place']} · " if CFG.get("place") else "")
-                            + f"SkyRoster {code}, {sh['startTime'][11:16]}-{sh['endTime'][11:16]}"
-                            + "".join(" · " + t for t in tags),
+                       desc=" · ".join(tags),          # only what the title/time don't say: TS/BHT, troca, A/P
                        transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"))   # workplace: working shifts only
     return ev
 
@@ -417,7 +415,7 @@ def to_ics(uid, e):
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//kraken//skyroster-sync//EN", "CALSCALE:GREGORIAN",
              *([] if e["allday"] else VTIMEZONE.split("\n")),
              "BEGIN:VEVENT", f"UID:{uid}", "DTSTAMP:" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
-             *when, f"SUMMARY:{ics_escape(e['summary'])}", f"DESCRIPTION:{ics_escape(e['desc'])}",
+             *when, f"SUMMARY:{ics_escape(e['summary'])}", *([f"DESCRIPTION:{ics_escape(e['desc'])}"] if e.get("desc") else []),
              *([f"LOCATION:{ics_escape(e['loc'])}"] if e.get("loc") else []),
              # coordinates for navigation, whatever the shown name: GEO (standard) and
              # Apple's structured location (Calendar/Maps on iOS/macOS); geo = [lat, lon]
