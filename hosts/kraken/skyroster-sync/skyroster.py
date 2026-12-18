@@ -292,7 +292,7 @@ def shift_events(days):
             tags.append("troca")
         ext = X.ext.get((sh.get("id") or "").upper()) or X.ext.get(sh["startTime"][:16])
         if ext and any(ext):
-            tags.append("extensão " + pay(*ext))
+            tags.append("A/P " + pay(*ext))   # antecipação/prolongamento (shift extension)
         ev[uid] = dict(summary=code, start=hms(sh["startTime"]), end=hms(sh["endTime"]), allday=False,
                        desc=(f"{CFG['place']} · " if CFG.get("place") else "")
                             + f"SkyRoster {code}, {sh['startTime'][11:16]}-{sh['endTime'][11:16]}"
