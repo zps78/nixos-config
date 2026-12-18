@@ -239,10 +239,10 @@ def pay(bwh, ot):
 
 
 # Event colours (CSS3 names - what DAVx5/Android and Nextcloud understand), first match wins:
-# any TS (overtime, also partly BHT or an A/P paid as TS) > BHT only > work on an observed
-# holiday > Troca > any other work. Days off and leave keep the calendar's colour.
+# any TS (overtime, also partly BHT or an A/P paid as TS) = red > BHT only = orange > observed
+# holiday = yellow > Troca = green > any other work = blue. Days off and leave keep the calendar's colour.
 # CFG["colors"] overrides any of these.
-COLORS = {"TS": "red", "BHT": "yellow", "holiday": "orange", "troca": "green", "work": "blue", **CFG.get("colors", {})}
+COLORS = {"TS": "red", "BHT": "orange", "holiday": "yellow", "troca": "green", "work": "blue", **CFG.get("colors", {})}
 
 
 def work_color(splits, holiday=False, swapped=False):
