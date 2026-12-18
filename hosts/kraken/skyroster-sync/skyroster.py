@@ -239,8 +239,9 @@ class Extras:
                 for i, g in enumerate(gave):
                     r = next((x for x in got if x["date"][:10] == g["date"][:10]), got[min(i, len(got) - 1)])
                     code = lambda t: self.codes.get((t.get("originalShiftTypeId") or t.get("shiftTypeId") or "").upper(), "?")
+                    tid = lambda t: (t.get("originalShiftTypeId") or t.get("shiftTypeId") or "").upper()
                     self.trades.setdefault(g["date"][:10], []).append(
-                        (w.get("approvalDateInEpochSeconds") or 0, names.get(other.upper(), ""), code(g), code(r)))
+                        (w.get("approvalDateInEpochSeconds") or 0, names.get(other.upper(), ""), code(g), code(r), tid(g)))
 
     @staticmethod
     def _get(key, pick):
@@ -264,7 +265,13 @@ def nice_name(n):
 
 def trade_tags(date):
     """['Troca com Ana Silva · T14 → T16', ...] for a roster date, in the order they were approved."""
-    return [f"Troca{' com ' + who if who else ''} · {a} → {b}" for _, who, a, b in sorted(X.trades.get(date[:10], []))]
+    return [f"Troca{' com ' + who if who else ''} · {a} → {b}" for _, who, a, b, _t in sorted(X.trades.get(date[:10], []))]
+
+
+def first_given_type(date):
+    """Type id of the shift I originally had that day, before any trade (None if no trade)."""
+    t = sorted(X.trades.get(date[:10], []))
+    return t[0][4] if t else None
 
 
 def pay(bwh, ot):
@@ -347,7 +354,16 @@ def shift_events(days):
                                desc=" · ".join(tt) if tt else "Folga (SkyRoster)", transp="TRANSPARENT")
             continue
         tags, splits = [], []
-        if sh.get("replacing"):           # worked through a work request: who pays it
+        given = first_given_type(sh["date"]) if sh.get("swapped") else None
+        if given:
+            # A trade swaps schedules, not the kind of work: the system moves the colleague's
+            # work request (and its TS/BHT) onto the shift I received. What counts for me is
+            # the shift I gave away - if that was my own extra shift, its TS/BHT follows me.
+            split = X.work.get((sh["date"][:10], given))
+            if split and any(split):
+                tags.append(pay(*split))
+                splits.append(split)
+        elif sh.get("replacing"):         # worked through my own work request: who pays it
             split = next((X.work[k] for k in ((sh.get("replacementRequestId") or "").upper(), (sh.get("id") or "").upper(),
                                               (sh["date"][:10], (sh.get("shiftTypeId") or "").upper())) if k in X.work), None)
             tags.append(pay(*split) if split and any(split) else "substituição")
