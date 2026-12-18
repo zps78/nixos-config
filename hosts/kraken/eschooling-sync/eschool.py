@@ -29,6 +29,8 @@ SHORT_SUBJ = CFG.get("short_subjects", {})
 SHORT_TYPE = CFG.get("short_types", {})
 short_subj = lambda n: SHORT_SUBJ.get(n, n)
 short_type = lambda n: SHORT_TYPE.get(n, n)
+SKIP = set(CFG.get("skip_subjects", []))                                  # e.g. optional tutoring
+CATEGORIES = set(CFG.get("day_categories", ["Interruption"]))           # all-day items: breaks; "FreeDay" = holidays
 
 
 # ---------------------------------------------------------------- school platform
@@ -111,6 +113,8 @@ def build(evals, full):
         cat = o.get("category")
         if cat in ("Summary", "TeacherActivity"):          # lessons, study room, tutoring
             subj = (o.get("courseName") or o.get("title") or "").strip()
+            if subj in SKIP:
+                continue                                    # optional sessions he doesn't attend
             title = short_subj(subj)                        # room, teacher, full name -> description
             extra = o.get("evaluationTitle") if o.get("hasEvaluation") else None
             extra = " · ".join(x for x in ((subj if title != subj else None), extra) if x) or None
@@ -138,7 +142,7 @@ def build(evals, full):
                          transp="OPAQUE", color=COLORS["assessment"], alarms=ALARMS)
     for o in full:
         cat = o.get("category")
-        if cat in ("FreeDay", "Interruption"):              # holidays, school breaks: free
+        if cat in CATEGORIES:                               # school breaks (holidays: off by default): free
             u = uid_of(cat, o["start"][:10], o.get("title"))
             label = "Férias" if cat == "Interruption" else "Sem aulas"
             ev[u] = dict(summary=f"{label}: {o.get('title', '').strip()}", start=o["start"][:10].replace("-", ""),
