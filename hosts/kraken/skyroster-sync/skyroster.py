@@ -439,19 +439,20 @@ def request_events(r, nums):
     desc = r["typeName"] + (" · " + pay(*split) if split and any(split) else "")
     # duties (training, exams, ...) are work, not days off: work colours, same precedence as shifts
     dcol = {"color": work_color([split] if split else [], s[:10] in X.holidays)} if r.get("_kind") == "duty" else {}
+    transp = "OPAQUE" if r.get("_kind") == "duty" else "TRANSPARENT"   # duties = busy (work), leave = free
     if r.get("isTimeBased"):
-        return [(uid, dict(summary=name + pend, start=hms(s), end=hms(e), allday=False, desc=desc, transp="OPAQUE", **dcol))]
+        return [(uid, dict(summary=name + pend, start=hms(s), end=hms(e), allday=False, desc=desc, transp=transp, **dcol))]
     if any((r["requestId"], dd) in nums for dd in days_of(r)):   # numbered: one event per day (F01, F02, ...)
         out = []
         for dd in days_of(r):
             nxt = time.strftime("%Y%m%d", time.localtime(time.mktime(time.strptime(dd + " 12", "%Y-%m-%d %H")) + 86400))
             out.append((f"{uid}-{dd.replace('-', '')}",
                         dict(summary=nums.get((r["requestId"], dd), name) + pend, start=dd.replace("-", ""), end=nxt,
-                             allday=True, desc=desc, transp="OPAQUE")))
+                             allday=True, desc=desc, transp=transp)))
         return out
     last = time.strptime(e[:10], "%Y-%m-%d")           # whole days: all-day event, DTEND is exclusive
     endx = time.strftime("%Y%m%d", time.localtime(time.mktime(last) + 36 * 3600))
-    return [(uid, dict(summary=name + pend, start=ymd(s), end=endx, allday=True, desc=desc, transp="OPAQUE", **dcol))]
+    return [(uid, dict(summary=name + pend, start=ymd(s), end=endx, allday=True, desc=desc, transp=transp, **dcol))]
 
 
 def collect(emp, start, end):
