@@ -218,6 +218,29 @@ class Extras:
             self.ext[x["shiftStartDateTime"][:16]] = v
         for x in self._get("duty_all", lambda r: r.get("items") or (r.get("result") or {}).get("items") or []):
             self.duty[x["id"].upper()] = (x.get("bwhHours") or 0, x.get("otHours") or 0)
+        # trades: {my date: [(approved at, partner name, my code before, my code after)]}
+        self.trades = {}
+        swaps = self._get("swaps", lambda r: r.get("result", [])) if emp else []
+        if swaps:
+            names = {e["id"].upper(): nice_name((e.get("personalData") or {}).get("displayName") or "")
+                     for e in self._get("employees", lambda r: r.get("result", []))}
+            me = emp.upper()
+            for w in swaps:
+                if w.get("requestStatus") != "APPROVED":
+                    continue
+                if (w.get("firstEmployeeId") or "").upper() == me:
+                    mine, theirs, other = "first", "second", w.get("secondEmployeeId") or ""
+                elif (w.get("secondEmployeeId") or "").upper() == me:
+                    mine, theirs, other = "second", "first", w.get("firstEmployeeId") or ""
+                else:
+                    continue
+                gave = w.get(f"{mine}ShiftsList") or [{"date": w[f"{mine}Date"], "shiftTypeId": w[f"{mine}ShiftTypeId"]}]
+                got = w.get(f"{theirs}ShiftsList") or [{"date": w[f"{theirs}Date"], "shiftTypeId": w[f"{theirs}ShiftTypeId"]}]
+                for i, g in enumerate(gave):
+                    r = next((x for x in got if x["date"][:10] == g["date"][:10]), got[min(i, len(got) - 1)])
+                    code = lambda t: self.codes.get((t.get("originalShiftTypeId") or t.get("shiftTypeId") or "").upper(), "?")
+                    self.trades.setdefault(g["date"][:10], []).append(
+                        (w.get("approvalDateInEpochSeconds") or 0, names.get(other.upper(), ""), code(g), code(r)))
 
     @staticmethod
     def _get(key, pick):
@@ -231,6 +254,17 @@ class Extras:
 
 
 X = Extras(load=False)
+
+
+def nice_name(n):
+    """'ANA MARIA DA SILVA' -> 'Ana Maria da Silva'."""
+    small = {"da", "de", "do", "das", "dos", "e"}
+    return " ".join(w.lower() if w.lower() in small else w.capitalize() for w in n.split())
+
+
+def trade_tags(date):
+    """['Troca com Ana Silva · T14 → T16', ...] for a roster date, in the order they were approved."""
+    return [f"Troca{' com ' + who if who else ''} · {a} → {b}" for _, who, a, b in sorted(X.trades.get(date[:10], []))]
 
 
 def pay(bwh, ot):
@@ -308,8 +342,9 @@ def shift_events(days):
         uid = f"skyroster-day-{d['epochDay']}"
         if sh.get("shiftOff"):
             if OFF_DAYS:
+                tt = trade_tags(sh["date"])    # a day off you got through a trade says so
                 ev[uid] = dict(summary=code, start=ymd(sh["date"]), end=None, allday=True,
-                               desc="Folga (SkyRoster)", transp="TRANSPARENT")
+                               desc=" · ".join(tt) if tt else "Folga (SkyRoster)", transp="TRANSPARENT")
             continue
         tags, splits = [], []
         if sh.get("replacing"):           # worked through a work request: who pays it
@@ -318,7 +353,7 @@ def shift_events(days):
             tags.append(pay(*split) if split and any(split) else "substituição")
             splits.append(split or (0, 0))
         if sh.get("swapped"):
-            tags.append("Troca")
+            tags += trade_tags(sh["date"]) or ["Troca"]
         ext = X.ext.get((sh.get("id") or "").upper()) or X.ext.get(sh["startTime"][:16])
         if ext and any(ext):
             tags.append("A/P " + pay(*ext))   # antecipação/prolongamento (shift extension)
