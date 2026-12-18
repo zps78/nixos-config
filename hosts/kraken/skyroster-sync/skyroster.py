@@ -188,6 +188,7 @@ class Extras:
 
     def __init__(self, load=True, emp=None):
         self.codes, self.work, self.ext, self.duty, self.holidays = {}, {}, {}, {}, set()
+        self.off_types, self.work_by_date = set(), {}
         if not load:
             return
         if emp and "holidays" in PATHS:     # the organisation's observed holidays (not the official list)
@@ -201,6 +202,8 @@ class Extras:
         for t in self._get("shift_types", lambda r: r.get("result", [])):
             if t.get("rosterCode"):
                 self.codes[t["id"].upper()] = t["rosterCode"]
+            if t.get("shiftOff") or t.get("offShiftType"):
+                self.off_types.add(t["id"].upper())
         for w in self._get("work", lambda r: r.get("result", [])):
             if (w.get("requestStatus") or w.get("status")) != "APPROVED":
                 continue
@@ -209,6 +212,7 @@ class Extras:
                 if k:
                     self.work[k.upper()] = v
             self.work[(w["date"][:10], (w.get("nextShiftTypeId") or "").upper())] = v
+            self.work_by_date[w["date"][:10]] = v
         for x in self._get("extensions", lambda r: r if isinstance(r, list) else r.get("result", [])):
             if x.get("status") != "APPROVED":
                 continue
@@ -356,13 +360,14 @@ def shift_events(days):
         tags, splits = [], []
         given = first_given_type(sh["date"]) if sh.get("swapped") else None
         if given:
-            # A trade swaps schedules, not the kind of work: the system moves the colleague's
-            # work request (and its TS/BHT) onto the shift I received. What counts for me is
-            # the shift I gave away - if that was my own extra shift, its TS/BHT follows me.
-            split = X.work.get((sh["date"][:10], given))
-            if split and any(split):
-                tags.append(pay(*split))
-                splits.append(split)
+            # Supplementary work (TS/BHT) = working on one's own rest day; a trade only decides
+            # who works when. Gave away a rest day (DC/DS) for a shift -> I now work on my rest
+            # day: supplementary, paid per the work request attached to that day. Gave away a
+            # normal working day -> normal work, whatever request the system moved onto it.
+            if given in X.off_types:
+                split = X.work_by_date.get(sh["date"][:10])
+                tags.append(pay(*split) if split and any(split) else "dia de descanso")
+                splits.append(split or (0, 0))
         elif sh.get("replacing"):         # worked through my own work request: who pays it
             split = next((X.work[k] for k in ((sh.get("replacementRequestId") or "").upper(), (sh.get("id") or "").upper(),
                                               (sh["date"][:10], (sh.get("shiftTypeId") or "").upper())) if k in X.work), None)
