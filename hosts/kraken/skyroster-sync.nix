@@ -1,18 +1,19 @@
 # ../../hosts/kraken/skyroster-sync.nix
 #
 # Work roster (SkyRoster) -> Nextcloud calendar "NAV" (URL .../calendars/zp/roster/;
-# display name renamed 2026-12-17) (2026-12-17). Hourly:
-# fetch my roster (shifts, days off, approved/pending leave and duties, 7 days
-# back to 120 days ahead) and mirror it into the calendar - one event per
+# display name renamed 2026-12-17) (2026-12-17). Hourly (today-15..+60 days)
+# and nightly at 02:00 (2026-01-01..+120 days, SkyRoster back-fills the year):
+# fetch my roster (shifts, days off, approved/pending leave and duties) and
+# mirror it into the calendar - one event per
 # roster day / request with a stable UID, so changes update in place and
 # removals are deleted. A change from today on -> ntfy
-# ("Fri 25 Dec: M08 08:00-14:00 -> T14 14:00-22:00").
+# ("Fri 25 Dec: M08 -> T14").
 #
 #   sudo skyroster-login        (re)connect: prints a link, sign in as usual,
 #                               paste back the address you land on
 #   sudo skyroster status       state of the stored session
 #   sudo skyroster types FROM   shift + leave/duty types seen since FROM (to fill the codes)
-#   sudo skyroster backfill FROM  one-off: FROM..yesterday into the calendar (kept by the sync)
+#   sudo systemctl start skyroster-sync-full   the nightly full run, now
 #   sudo systemctl start skyroster-sync ; journalctl -u skyroster-sync
 #
 # The system-specific details (login server, client, API, shift types) are in
@@ -36,6 +37,10 @@ let
   cli = pkgs.writeShellScriptBin "skyroster" ''
     exec env ${env} ${pkgs.python3}/bin/python3 -I ${script} "$@"
   '';
+  runs = {
+    skyroster-sync      = { what = "hourly";          args = "";       when = "hourly";              timeout = "5min"; };
+    skyroster-sync-full = { what = "nightly, all 2026"; args = " --full"; when = "*-*-* 02:00:00"; timeout = "20min"; };
+  };
   login = pkgs.writeShellScriptBin "skyroster-login" ''
     exec env ${env} ${pkgs.python3}/bin/python3 -I ${script} login
   '';
@@ -46,8 +51,12 @@ in
 
   environment.systemPackages = [ cli login ];
 
-  systemd.services.skyroster-sync = {
-    description = "Work roster -> Nextcloud calendar sync";
+  # hourly: today-15 .. +60 days, alerts on changes from today on
+  # nightly 02:00 (--full): 2026-01-01 .. +120 days - back-filled/corrected past days
+  # as one quiet summary ("Past roster updated"), far-future changes as a silent alert.
+  # Each run only touches its own window; a lock keeps them from overlapping.
+  systemd.services = lib.mapAttrs (name: v: {
+    description = "Work roster -> Nextcloud calendar sync (${v.what})";
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
     environment = {
@@ -59,14 +68,14 @@ in
     };
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${pkgs.python3}/bin/python3 -I ${script} sync";
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${script} sync${v.args}";
       StateDirectory = "skyroster-sync";
       StateDirectoryMode = "0700";
       LoadCredential = [
         "config:${config.age.secrets.skyroster-config.path}"
         "nextcloud:${config.age.secrets.skyroster-nextcloud.path}"
       ] ++ lib.optional config.myServices.alerts.enable "ntfy-topic:${config.age.secrets.ntfy-topic.path}";
-      TimeoutStartSec = "5min";
+      TimeoutStartSec = v.timeout;
       NoNewPrivileges = true;
       PrivateTmp = true;
       PrivateDevices = true;
@@ -80,16 +89,12 @@ in
       LockPersonality = true;
       CapabilityBoundingSet = "";
     };
-  };
+  }) runs;
 
-  systemd.timers.skyroster-sync = {
+  systemd.timers = lib.mapAttrs (name: v: {
     wantedBy = [ "timers.target" ];
-    timerConfig = {
-      OnCalendar = "hourly";
-      RandomizedDelaySec = "5min";
-      Persistent = true;
-    };
-  };
+    timerConfig = { OnCalendar = v.when; RandomizedDelaySec = "5min"; Persistent = true; };
+  }) runs;
 
-  myServices.alerts.failureUnits = lib.mkIf config.myServices.alerts.enable [ "skyroster-sync" ];
+  myServices.alerts.failureUnits = lib.mkIf config.myServices.alerts.enable (lib.attrNames runs);
 }
