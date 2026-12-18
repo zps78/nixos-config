@@ -11,6 +11,8 @@
 #   sudo skyroster-login        (re)connect: prints a link, sign in as usual,
 #                               paste back the address you land on
 #   sudo skyroster status       state of the stored session
+#   sudo skyroster types FROM   shift + leave/duty types seen since FROM (to fill the codes)
+#   sudo skyroster backfill FROM  one-off: FROM..yesterday into the calendar (kept by the sync)
 #   sudo systemctl start skyroster-sync ; journalctl -u skyroster-sync
 #
 # The system-specific details (login server, client, API, shift types) are in
@@ -28,7 +30,9 @@
 
 let
   script = ./skyroster-sync/skyroster.py;
-  env = "SKYROSTER_STATE=/var/lib/skyroster-sync SKYROSTER_CONFIG=${config.age.secrets.skyroster-config.path}";
+  env = "SKYROSTER_STATE=/var/lib/skyroster-sync SKYROSTER_CONFIG=${config.age.secrets.skyroster-config.path}"
+    + " SKYROSTER_CALENDAR=roster NEXTCLOUD_URL=https://${config.myServices.nextcloud.hostName} NEXTCLOUD_USER=zp"
+    + " NEXTCLOUD_PASSWORD_FILE=${config.age.secrets.skyroster-nextcloud.path}";   # for backfill/types by hand
   cli = pkgs.writeShellScriptBin "skyroster" ''
     exec env ${env} ${pkgs.python3}/bin/python3 -I ${script} "$@"
   '';

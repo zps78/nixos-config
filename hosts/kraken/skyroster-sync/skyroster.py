@@ -193,13 +193,30 @@ def hms(iso):
     return iso[:19].replace("-", "").replace(":", "")
 
 
-def roster_events(emp, start, end):
-    """{uid: event} for the window; event = dict(summary, start, end, allday, desc, transp)."""
+def roster_days(emp, start, end):
     q = urllib.parse.urlencode({"startTime": start + "T00:00:00", "endTime": end + "T23:59:59"})
     days = api("GET", PATHS["roster"].format(emp=emp) + "?" + q)
     if not days.get("success"):
         raise SystemExit(f"roster API said: {days.get('message')}")
-    if not any(d.get("shift") for d in days["result"]):
+    return days["result"]
+
+
+def requests_list():
+    """Leave + duty requests (all statuses), each with "_kind" = leave/duty."""
+    out = []
+    for kind in ("leave", "duty"):
+        r = api("GET", PATHS[kind])
+        items = r.get("items", [])
+        if r.get("totalItemsCount", len(items)) > len(items):
+            print(f"note: {kind} list returned {len(items)} of {r['totalItemsCount']} requests (older ones not paged in)")
+        out += [dict(i, _kind=kind) for i in items]
+    return out
+
+
+def roster_events(emp, start, end, require_shifts=True, reqs=None):
+    """{uid: event} for the window; event = dict(summary, start, end, allday, desc, transp)."""
+    days = {"result": roster_days(emp, start, end)}
+    if require_shifts and not any(d.get("shift") for d in days["result"]):
         # maintenance / permission change / team move: never treat that as "all shifts removed"
         raise RuntimeError(f"roster API returned no shifts for {start}..{end} - nothing changed")
     ev = {}
@@ -219,28 +236,27 @@ def roster_events(emp, start, end):
                                 + f"SkyRoster {code}, {sh['startTime'][11:16]}-{sh['endTime'][11:16]}"
                                 + (" (troca)" if sh.get("swapped") else "") + (" (substituição)" if sh.get("replacing") else ""),
                            transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"))   # workplace: working shifts only
-    for path in (PATHS["leave"], PATHS["duty"]):
-        for r in api("GET", path).get("items", []):
-            if r.get("status") not in ("APPROVED", "PENDING"):
-                continue
-            s, e = r["startDateTime"], r["endDateTime"]
-            if e[:10] < start or s[:10] > end:
-                continue
-            # title = short code from CFG["leave_codes"] ({"<type number>": "<code>"}, keyed by the
-            # type number before " - "); unknown types keep their name. Full name -> description.
-            num, _, rest = r["typeName"].partition(" - ")
-            name = CFG.get("leave_codes", {}).get(num.strip()) or (rest or r["typeName"])
-            if r.get("status") == "PENDING":
-                name += " (pendente)"
-            uid = f"skyroster-req-{r['requestId'].lower()}"
-            if r.get("isTimeBased"):
-                ev[uid] = dict(summary=name, start=hms(s), end=hms(e), allday=False,
-                               desc=r["typeName"], transp="OPAQUE")
-            else:                             # whole days: all-day event, DTEND is exclusive
-                last = time.strptime(e[:10], "%Y-%m-%d")
-                endx = time.strftime("%Y%m%d", time.localtime(time.mktime(last) + 36 * 3600))
-                ev[uid] = dict(summary=name, start=ymd(s), end=endx, allday=True,
-                               desc=r["typeName"], transp="OPAQUE")
+    for r in (reqs if reqs is not None else requests_list()):
+        if r.get("status") not in ("APPROVED", "PENDING"):
+            continue
+        s, e = r["startDateTime"], r["endDateTime"]
+        if e[:10] < start or s[:10] > end:
+            continue
+        # title = short code from CFG["leave_codes"] ({"<type number>": "<code>"}, keyed by the
+        # type number before " - "); unknown types keep their name. Full name -> description.
+        num, _, rest = r["typeName"].partition(" - ")
+        name = CFG.get("leave_codes", {}).get(num.strip()) or (rest or r["typeName"])
+        if r.get("status") == "PENDING":
+            name += " (pendente)"
+        uid = f"skyroster-req-{r['requestId'].lower()}"
+        if r.get("isTimeBased"):
+            ev[uid] = dict(summary=name, start=hms(s), end=hms(e), allday=False,
+                           desc=r["typeName"], transp="OPAQUE")
+        else:                             # whole days: all-day event, DTEND is exclusive
+            last = time.strptime(e[:10], "%Y-%m-%d")
+            endx = time.strftime("%Y%m%d", time.localtime(time.mktime(last) + 36 * 3600))
+            ev[uid] = dict(summary=name, start=ymd(s), end=endx, allday=True,
+                           desc=r["typeName"], transp="OPAQUE")
     return ev
 
 
@@ -363,6 +379,73 @@ def day_of(e):
     return time.strftime("%a %d %b", time.strptime(s, "%Y%m%d"))
 
 
+def months(frm, to):
+    """[(first, last)] day strings per calendar month covering frm..to."""
+    y, m = int(frm[:4]), int(frm[5:7])
+    out = []
+    while f"{y:04d}-{m:02d}" <= to[:7]:
+        ny, nm = (y + 1, 1) if m == 12 else (y, m + 1)
+        last = time.strftime("%Y-%m-%d", time.localtime(time.mktime((ny, nm, 1, 12, 0, 0, 0, 0, -1)) - 86400))
+        out.append((max(frm, f"{y:04d}-{m:02d}-01"), min(to, last)))
+        y, m = ny, nm
+    return out
+
+
+def cmd_backfill(frm, to=None):
+    """One-off: write frm..to (default: yesterday) into the calendar and the sync state, no alerts."""
+    to = to or time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400))
+    emp = api("GET", PATHS["me"])["result"]["userId"]
+    reqs = requests_list()
+    ev = {}
+    for a, b in months(frm, to):
+        got = roster_events(emp, a, b, require_shifts=False, reqs=reqs)
+        print(f"{a[:7]}: {len(got)} events")
+        ev.update(got)
+    dav = CalDAV()
+    dav.ensure_calendar()
+    for u, e in ev.items():
+        dav.put(u, to_ics(u, e))
+    state_file = STATE_DIR / "events.json"
+    st = json.loads(state_file.read_text()) if state_file.exists() else {"events": {}}
+    st["events"].update(ev)               # the hourly sync keeps (and never deletes) events outside its window that it knows
+    tmp = state_file.with_suffix(".tmp")
+    tmp.write_text(json.dumps(st))
+    os.replace(tmp, state_file)
+    print(f"backfilled {len(ev)} events {frm}..{to}")
+
+
+def cmd_types(frm, to=None):
+    """List shift types and leave/duty types seen in frm..to, with counts (to fill the config's codes)."""
+    to = to or time.strftime("%Y-%m-%d", time.localtime(time.time() + FUTURE_DAYS * 86400))
+    emp = api("GET", PATHS["me"])["result"]["userId"]
+    shifts = {}
+    for a, b in months(frm, to):
+        for d in roster_days(emp, a, b):
+            sh = d.get("shift")
+            if not sh:
+                continue
+            k = (sh.get("shiftTypeId") or "?").upper()
+            t = shifts.setdefault(k, {"n": 0, "times": set(), "off": sh.get("shiftOff"), "first": sh["date"][:10], "last": ""})
+            t["n"] += 1
+            t["times"].add(f"{sh['startTime'][11:16]}-{sh['endTime'][11:16]}")
+            t["last"] = sh["date"][:10]
+    print(f"SHIFT TYPES {frm}..{to}")
+    for k, t in sorted(shifts.items(), key=lambda kv: -kv[1]["n"]):
+        code = SHIFT_CODES.get(k) or "(not in config: shown as " + shift_code({"shiftTypeId": k, "shiftOff": t["off"], "startTime": "0000-00-00T" + sorted(t["times"])[0][:5]}) + ")"
+        print(f"  {k}  {code:<28} off={str(t['off']):<5} x{t['n']:<4} {', '.join(sorted(t['times']))}  ({t['first']}..{t['last']})")
+    kinds = {}
+    for r in requests_list():
+        key = (r["_kind"], r["typeName"])
+        k = kinds.setdefault(key, {"n": 0, "status": set(), "timed": r.get("isTimeBased")})
+        k["n"] += 1
+        k["status"].add(r.get("status"))
+    print("LEAVE / DUTY TYPES (all requests the lists return)")
+    for (kind, name), k in sorted(kinds.items()):
+        num = name.partition(" - ")[0].strip()
+        code = CFG.get("leave_codes", {}).get(num) or "(no code: title = name)"
+        print(f"  {kind:<5} {name:<45} {code:<24} x{k['n']:<3} {'/'.join(sorted(k['status']))}{'  timed' if k['timed'] else ''}")
+
+
 def cmd_sync(dry=False):
     emp = api("GET", PATHS["me"])["result"]["userId"]
     today = time.time()
@@ -457,6 +540,10 @@ if __name__ == "__main__":
             if hours >= GRACE_H:
                 raise SystemExit(f"sync failing for {hours:.1f} h: {err!r}")
             print(f"sync failed ({err!r}); retrying next run - failing for {hours:.1f} h, alert after {GRACE_H:g} h")
+    elif cmd == "backfill":   # skyroster backfill YYYY-MM-DD [YYYY-MM-DD]
+        cmd_backfill(*sys.argv[2:4])
+    elif cmd == "types":      # skyroster types YYYY-MM-DD [YYYY-MM-DD]
+        cmd_types(*sys.argv[2:4])
     elif cmd == "get":   # development: skyroster.py get /path
         print(json.dumps(api("GET", sys.argv[2]), indent=1, ensure_ascii=False))
     else:
