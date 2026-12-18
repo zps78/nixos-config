@@ -430,9 +430,12 @@ def request_events(r, nums):
     num, _, rest = r["typeName"].partition(" - ")
     name = CFG.get("leave_codes", {}).get(num.strip()) or (rest or r["typeName"])
     pend = " (pendente)" if r.get("status") == "PENDING" else ""
+    if r["typeName"] in CFG.get("hidden_types", []) or num.strip() in CFG.get("hidden_types", []):
+        return [(uid, None)]                               # bookkeeping entries, not days (config)
     split = X.duty.get(r["requestId"].upper())
     desc = r["typeName"] + (" · " + pay(*split) if split and any(split) else "")
-    dcol = {"color": work_color([split])} if split and any(split) else {}   # duty paid as TS/BHT: red/yellow
+    # duties (training, exams, ...) are work, not days off: work colours, same precedence as shifts
+    dcol = {"color": work_color([split] if split else [], s[:10] in X.holidays)} if r.get("_kind") == "duty" else {}
     if r.get("isTimeBased"):
         return [(uid, dict(summary=name + pend, start=hms(s), end=hms(e), allday=False, desc=desc, transp="OPAQUE", **dcol))]
     if any((r["requestId"], dd) in nums for dd in days_of(r)):   # numbered: one event per day (F01, F02, ...)
