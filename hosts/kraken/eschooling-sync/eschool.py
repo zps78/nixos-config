@@ -151,12 +151,14 @@ def build(evals, full):
 
 
 def merge_blocks(ev):
-    """Back-to-back periods of the same class (same title, details) -> one event."""
+    """Back-to-back periods of the same class (same subject, teacher, room) -> one event. The
+    platform marks only one period of a double with an assessment, so that marker (desc) must
+    not keep the two apart."""
     out, cur = {}, None
     for start, u in sorted((e["start"], u) for u, e in ev.items()):
         e = ev[u]
         c = out.get(cur)
-        if c and c["end"] == e["start"] and c["summary"] == e["summary"] and c["desc"] == e["desc"]:
+        if c and c["end"] == e["start"] and c["summary"] == e["summary"] and c.get("info", c["desc"]) == e.get("info", e["desc"]):
             c["end"] = e["end"]                    # extend the block; its uid stays the first period's
             continue
         out[u] = dict(e)
