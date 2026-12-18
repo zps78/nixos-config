@@ -285,7 +285,8 @@ def pay(bwh, ot):
 
 # Event colours (CSS3 names - what DAVx5/Android and Nextcloud understand), first match wins:
 # any TS (overtime, also partly BHT or an A/P paid as TS) = red > BHT only = orange > observed
-# holiday = yellow > Troca = green > any other work = blue. Days off and leave keep the calendar's colour.
+# holiday = yellow > Troca = green > any other work = blue. Days off got through a trade are green
+# too; other days off and leave keep the calendar's colour.
 # CFG["colors"] overrides any of these.
 COLORS = {"TS": "red", "BHT": "orange", "holiday": "yellow", "troca": "green", "work": "blue", **CFG.get("colors", {})}
 
@@ -353,9 +354,10 @@ def shift_events(days):
         uid = f"skyroster-day-{d['epochDay']}"
         if sh.get("shiftOff"):
             if OFF_DAYS:
-                tt = trade_tags(sh["date"])    # a day off you got through a trade says so
+                tt = trade_tags(sh["date"])    # a day off you got through a trade says so - in the trade colour
                 ev[uid] = dict(summary=code, start=ymd(sh["date"]), end=None, allday=True,
-                               desc=" · ".join(tt) if tt else "Folga (SkyRoster)", transp="TRANSPARENT")
+                               desc=" · ".join(tt) if tt else "Folga (SkyRoster)", transp="TRANSPARENT",
+                               **({"color": COLORS["troca"]} if tt else {}))
             continue
         tags, splits = [], []
         given = first_given_type(sh["date"]) if sh.get("swapped") else None
