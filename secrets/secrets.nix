@@ -156,4 +156,10 @@ in
   # kraken-calendar, account calendar-sync). The target calendar is shared with its
   # email ("Make changes to events"); revoke there or delete the key in the console.
   "google-calendar-sa.age".publicKeys = [ zp-personal kraken-host ];
+
+  # kraken's university application watcher (hosts/kraken/uniwatch.nix): the portal
+  # login - line 1 username, line 2 password, nothing else - and its private config
+  # (JSON: portal URLs, what to open).
+  "uniwatch-login.age".publicKeys = [ zp-personal kraken-host ];
+  "uniwatch-config.age".publicKeys = [ zp-personal kraken-host ];
 }
