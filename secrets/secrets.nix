@@ -152,13 +152,10 @@ in
   # ... and its private config (JSON): platform URL, school address, calendar name.
   "eschooling-config.age".publicKeys = [ zp-personal kraken-host ];
 
-  # kraken's Google Calendar writer: a service account's JSON key (Google Cloud project
-  # kraken-calendar, account calendar-sync). The target calendar is shared with its
-  # email ("Make changes to events"); revoke there or delete the key in the console.
-  "google-calendar-sa.age".publicKeys = [ zp-personal kraken-host ];
-  # ... and the OAuth "Desktop app" client (JSON) vdirsyncer uses to sync the family
-  # calendar two-way through Google's CalDAV; the refresh token itself lives in
-  # vdirsyncer's state on kraken, not here.
+  # kraken's family calendar sync (hosts/kraken/family-calendar-sync.nix): the OAuth
+  # "Desktop app" client (JSON, Google Cloud project kraken-calendar) vdirsyncer and
+  # `eschool.py colors` use; the refresh token itself lives in vdirsyncer's state on
+  # kraken, not here.
   "vdirsyncer-google-client.age".publicKeys = [ zp-personal kraken-host ];
 
   # kraken's university application watcher (hosts/kraken/uniwatch.nix): the portal
