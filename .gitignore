@@ -7,3 +7,4 @@ result-*
 *.backup
 .direnv/
 .env
+__pycache__/
