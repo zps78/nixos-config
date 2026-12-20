@@ -4,10 +4,11 @@
 # to the school platform, fetch the current school year's annual calendar and mirror
 # it - lessons (subject, room, teacher; back-to-back periods merged), assessments
 # (red, reminders 48 h and 24 h before), holidays and breaks (free).
-# New, moved or cancelled assessments from today on -> ntfy. The same events are mirrored
-# into a shared Google calendar (id in the private config) through a service account
-# (secrets/google-calendar-sa.age) that the calendar is shared with; only events carrying
-# our ids/marker are ever written or deleted there.
+# New, moved or cancelled assessments from today on -> ntfy. The calendar is synced two-way
+# with the shared Google family calendar by family-calendar-sync.nix (vdirsyncer); the bot
+# only writes Nextcloud and only its own events. One of its events that someone edited (in
+# Nextcloud or Google) is left alone from then on, one someone deleted is not re-added;
+# if the school changes or cancels such an event: ntfy.
 #
 #   sudo systemctl start eschooling-sync ; journalctl -u eschooling-sync
 #
@@ -20,17 +21,16 @@
 
 let
   script = ./eschooling-sync/eschool.py;
-  python = pkgs.python3.withPackages (p: [ p.cryptography ]);   # RS256 for the Google service account
 in
 {
   age.secrets.eschooling-config.file = ../../secrets/eschooling-config.age;   # root 0400
   age.secrets.eschooling-login.file = ../../secrets/eschooling-login.age;     # root 0400
-  age.secrets.google-calendar-sa.file = ../../secrets/google-calendar-sa.age; # root 0400
 
   systemd.services.eschooling-sync = {
     description = "School calendar -> Nextcloud calendar sync";
-    after = [ "network-online.target" ];
-    wants = [ "network-online.target" ];
+    # pull in edits made in Google first (the bot reads the calendar to spot hand edits)
+    after = [ "network-online.target" "family-calendar-sync.service" ];
+    wants = [ "network-online.target" "family-calendar-sync.service" ];
     environment = {
       ESCHOOL_STATE = "/var/lib/eschooling-sync";
       NEXTCLOUD_URL = "https://${config.myServices.nextcloud.hostName}";
@@ -39,14 +39,13 @@ in
     };
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${python}/bin/python3 -I ${script} sync";
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${script} sync";
       StateDirectory = "eschooling-sync";
       StateDirectoryMode = "0700";
       LoadCredential = [
         "config:${config.age.secrets.eschooling-config.path}"
         "login:${config.age.secrets.eschooling-login.path}"
         "nextcloud:${config.age.secrets.skyroster-nextcloud.path}"
-        "google:${config.age.secrets.google-calendar-sa.path}"
       ] ++ lib.optional config.myServices.alerts.enable "ntfy-topic:${config.age.secrets.ntfy-topic.path}";
       TimeoutStartSec = "10min";
       NoNewPrivileges = true;

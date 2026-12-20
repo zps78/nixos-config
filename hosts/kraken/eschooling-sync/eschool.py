@@ -1,18 +1,29 @@
 #!/usr/bin/env python3
-"""School platform (annual calendar) -> Nextcloud calendar.
+"""School platform (annual calendar) -> Nextcloud calendar (two-way synced with Google by vdirsyncer).
 
-  eschool.py sync [--dry-run]   log in, fetch the current school year, mirror it into the
-                                calendar (lessons, assessments with reminders, holidays, breaks)
+  eschool.py sync [--dry-run]       log in, fetch the current school year, mirror it into the
+                                    calendar (lessons, assessments with reminders, holidays, breaks)
+  eschool.py colors                 give the bot's events their colour in Google (CalDAV can't)
+  eschool.py google-cleanup [--dry-run]   delete the old API-made copies (marker source=kraken-eschool)
+
+The bot only writes Nextcloud and only its own events (eschool-*.ics). An event of ours that
+someone edited (title, times, description, location - in Nextcloud or in Google, which syncs
+back) is never touched again; one someone deleted is never re-added. If the school later
+changes or cancels such an event: ntfy.
 
 Private details (platform URL, school address, calendar) come from a JSON config:
 $ESCHOOL_CONFIG or the systemd credential "config":
   {"base": "https://...", "location": "<address the car/maps understand>",
    "calendar": "school", "calendar_name": "School",
-   "alarms": ["-P2D", "-P1D"]}
+   "alarms": ["-P2D", "-P1D"], "google": {"calendar_id": "..."}}
 Login: $ESCHOOL_LOGIN or credential "login" (line 1 username, line 2 password).
 Nextcloud: NEXTCLOUD_URL / NEXTCLOUD_USER, password from credential "nextcloud".
+Google (colors, google-cleanup): OAuth client credential "google-client" + vdirsyncer's
+token file $GOOGLE_TOKEN_FILE (read only; we refresh our own access token).
 """
-import base64, hashlib, http.cookiejar, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+import base64, hashlib, html, http.cookiejar, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+import xml.etree.ElementTree as ET
+from xml.sax.saxutils import escape as xesc
 from pathlib import Path
 
 CREDS = os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent")
@@ -201,22 +212,72 @@ def esc(s):
     return s.replace("\\", r"\\").replace(";", r"\;").replace(",", r"\,").replace("\n", r"\n")
 
 
-def to_ics(uid, e):
+def unesc(v):
+    return re.sub(r"\\(.)", lambda m: "\n" if m.group(1) in "nN" else m.group(1), v)
+
+
+def fold(line):
+    """Google's folding: 75 characters (not octets), continuations " " + 75."""
+    return [line[:75]] + [" " + line[i:i + 75] for i in range(75, len(line), 75)]
+
+
+def end_of(e):
     if e["allday"]:
-        when = [f"DTSTART;VALUE=DATE:{e['start'][:8]}", f"DTEND;VALUE=DATE:{e['end'] or day_after(e['start'][:4] + '-' + e['start'][4:6] + '-' + e['start'][6:8])}"]
+        st = e["start"][:8]
+        return e["end"] or day_after(f"{st[:4]}-{st[4:6]}-{st[6:8]}")
+    return e["end"]
+
+
+def to_ics(uid, e):
+    """Byte-for-byte the shape Google's CalDAV gives back (X-WR-TIMEZONE, SEQUENCE:0, empty
+    DESCRIPTION/LOCATION, its reminder text, its folding): vdirsyncer compares content hashes,
+    so any difference would make every event bounce back from Google (without its COLOR, which
+    Google drops and our patched vdirsyncer ignores)."""
+    if e["allday"]:
+        when = [f"DTSTART;VALUE=DATE:{e['start'][:8]}", f"DTEND;VALUE=DATE:{end_of(e)}"]
     else:
         when = [f"DTSTART;TZID={TZ}:{e['start']}", f"DTEND;TZID={TZ}:{e['end']}"]
     alarms = []
     for trig in e.get("alarms", []):
-        alarms += ["BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{esc(e['summary'])}", f"TRIGGER:{trig}", "END:VALARM"]
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//kraken//eschooling-sync//EN", "CALSCALE:GREGORIAN",
-             *([] if e["allday"] else VTIMEZONE.split("\n")),
-             "BEGIN:VEVENT", f"UID:{uid}", "DTSTAMP:" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), *when,
-             f"SUMMARY:{esc(e['summary'])}", *([f"DESCRIPTION:{esc(e['desc'])}"] if e.get("desc") else []),
-             *([f"LOCATION:{esc(e['loc'])}"] if e.get("loc") else []), *([f"COLOR:{e['color']}"] if e.get("color") else []),
+        alarms += ["BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:This is an event reminder", f"TRIGGER:{trig}", "END:VALARM"]
+    props = [f"UID:{uid}", "DTSTAMP:" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), *when,
+             f"SUMMARY:{esc(e['summary'])}", f"DESCRIPTION:{esc(e.get('desc') or '')}", f"LOCATION:{esc(e.get('loc') or '')}",
+             "SEQUENCE:0", *([f"COLOR:{e['color']}"] if e.get("color") else []),
              f"STATUS:{e.get('status', 'CONFIRMED')}",                  # no status = "tentative" in some apps (Tesla)
-             f"TRANSP:{e['transp']}", *alarms, "END:VEVENT", "END:VCALENDAR"]
+             f"TRANSP:{e['transp']}"]
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//kraken//eschooling-sync//EN", "CALSCALE:GREGORIAN",
+             f"X-WR-TIMEZONE:{TZ}", *([] if e["allday"] else VTIMEZONE.split("\n")),
+             "BEGIN:VEVENT", *[f for p in props for f in fold(p)], *alarms, "END:VEVENT", "END:VCALENDAR"]
     return "\r\n".join(lines) + "\r\n"
+
+
+def vevent(ics):
+    """The first VEVENT's own properties {NAME: raw value} (unfolded; alarms skipped)."""
+    props, inside, depth = {}, False, 0
+    for l in re.sub(r"\r?\n[ \t]", "", ics).splitlines():
+        if not inside:
+            inside = l == "BEGIN:VEVENT"
+        elif l.startswith("BEGIN:"):
+            depth += 1
+        elif l.startswith("END:"):
+            if not depth:
+                break
+            depth -= 1
+        elif not depth:
+            name, _, val = l.partition(":")
+            props.setdefault(name.split(";")[0].upper(), val)
+    return props
+
+
+def fields(e):
+    """What a person sees and might edit: title, start, end, description, location."""
+    return (e["summary"], e["start"][:8] if e["allday"] else e["start"], end_of(e), e.get("desc") or "", e.get("loc") or "")
+
+
+def fields_ics(ics):
+    p = vevent(ics)
+    return (unesc(p.get("SUMMARY", "")), p.get("DTSTART", ""), p.get("DTEND", ""),
+            unesc(p.get("DESCRIPTION", "")), unesc(p.get("LOCATION", "")))
 
 
 # ---------------------------------------------------------------- Nextcloud
@@ -241,26 +302,46 @@ class CalDAV:
             raise RuntimeError(f"Nextcloud {method} {path}: HTTP {e.code}")
 
     def ensure(self):
-        st, _ = self.req("PROPFIND", self.cal, headers={"Depth": "0"}, ok=(207, 404))
+        name = CFG.get("calendar_name", "School")
+        st, xml = self.req("PROPFIND", self.cal, '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/></d:prop></d:propfind>',
+                           {"Depth": "0", "Content-Type": "application/xml"}, ok=(207, 404))
         if st == 404:
-            name = CFG.get("calendar_name", "School")
             self.req("MKCALENDAR", self.cal, f"""<?xml version="1.0" encoding="utf-8"?>
 <c:mkcalendar xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:set><d:prop>
-<d:displayname>{name}</d:displayname>
+<d:displayname>{xesc(name)}</d:displayname>
 <c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set>
 </d:prop></d:set></c:mkcalendar>""", {"Content-Type": "application/xml"})
             print("created calendar", self.cal)
+            return
+        m = re.search(r"<d:displayname>([^<]*)</d:displayname>", xml)
+        if m and html.unescape(m.group(1)) != name:                     # renamed in the config
+            self.req("PROPPATCH", self.cal, f"""<?xml version="1.0" encoding="utf-8"?>
+<d:propertyupdate xmlns:d="DAV:"><d:set><d:prop><d:displayname>{xesc(name)}</d:displayname></d:prop></d:set></d:propertyupdate>""",
+                     {"Content-Type": "application/xml"})
+            print(f"calendar renamed: {html.unescape(m.group(1))} -> {name}")
 
-    def ours(self):
-        _, xml = self.req("PROPFIND", self.cal, '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/></d:prop></d:propfind>',
-                          {"Depth": "1", "Content-Type": "application/xml"})
-        return {m.split("/")[-1][:-4] for m in re.findall(r"<d:href>([^<]*eschool-[^<]*\.ics)</d:href>", xml)}
+    def items(self):
+        """{uid: (etag, ics)} of the bot's own events (eschool-*.ics) as they are now."""
+        _, body = self.req("REPORT", self.cal, '<?xml version="1.0"?><c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">'
+                           '<d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"/></c:filter></c:calendar-query>',
+                           {"Depth": "1", "Content-Type": "application/xml"})
+        ns = {"d": "DAV:", "c": "urn:ietf:params:xml:ns:caldav"}
+        out = {}
+        for r in ET.fromstring(body).findall("d:response", ns):
+            name = urllib.parse.unquote(r.findtext("d:href", "", ns).rstrip("/").split("/")[-1])
+            if name.startswith("eschool-") and name.endswith(".ics"):
+                out[name[:-4]] = (r.findtext(".//d:getetag", "", ns), r.findtext(".//c:calendar-data", "", ns))
+        return out
 
-    def put(self, uid, ics):
-        self.req("PUT", self.cal + uid + ".ics", ics, {"Content-Type": "text/calendar; charset=utf-8"})
+    def put(self, uid, ics, etag=None, new=False):
+        """False if the event changed (or appeared) since we read it - nothing written then."""
+        h = {"Content-Type": "text/calendar; charset=utf-8",
+             **({"If-Match": etag} if etag else {"If-None-Match": "*"} if new else {})}
+        st, _ = self.req("PUT", self.cal + uid + ".ics", ics, h, ok=(200, 201, 204, 412))
+        return st != 412
 
-    def delete(self, uid):
-        self.req("DELETE", self.cal + uid + ".ics", ok=(200, 204, 404))
+    def delete(self, uid, etag=None):
+        self.req("DELETE", self.cal + uid + ".ics", headers={"If-Match": etag} if etag else None, ok=(200, 204, 404, 412))
 
 
 def ntfy(title, body):
@@ -276,10 +357,11 @@ def ntfy(title, body):
         print("ntfy failed:", e)
 
 
-# ---------------------------------------------------------------- Google Calendar (optional mirror)
-# CFG "google": {"calendar_id": "...@group.calendar.google.com"}; service-account JSON key in
-# credential "google" ($GOOGLE_SA_KEY). The calendar is shared with the account's email.
-# Only events with our ids (derived from the CalDAV uids) are ever written or deleted.
+# ---------------------------------------------------------------- Google Calendar (colours, cleanup)
+# The two-way copy itself is vdirsyncer's job (CalDAV). Google's CalDAV drops COLOR, so the
+# bot's events get their colour through the Calendar API, as the calendar's owner (the OAuth
+# sign-in vdirsyncer uses; owner changes send no "changed event" mails). A colour change only
+# bumps LAST-MODIFIED, which vdirsyncer ignores: it doesn't travel back.
 
 GCOLOR = {"gray": "8", "red": "11", "green": "10", "yellow": "5", "orange": "6"}   # Graphite, Tomato, Basil, Banana, Tangerine
 
@@ -288,19 +370,11 @@ class Google:
     API = "https://www.googleapis.com/calendar/v3"
 
     def __init__(self, cal_id):
-        from cryptography.hazmat.primitives import hashes, serialization
-        from cryptography.hazmat.primitives.asymmetric import padding
-        key = json.loads(cred("GOOGLE_SA_KEY", "google").read_text())
-        b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=")
-        now = int(time.time())
-        head = b64(json.dumps({"alg": "RS256", "typ": "JWT"}).encode())
-        claim = b64(json.dumps({"iss": key["client_email"], "scope": "https://www.googleapis.com/auth/calendar.events",
-                                "aud": key["token_uri"], "iat": now, "exp": now + 3600}).encode())
-        pk = serialization.load_pem_private_key(key["private_key"].encode(), password=None)
-        sig = b64(pk.sign(head + b"." + claim, padding.PKCS1v15(), hashes.SHA256()))
-        body = urllib.parse.urlencode({"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
-                                       "assertion": (head + b"." + claim + b"." + sig).decode()}).encode()
-        with urllib.request.urlopen(urllib.request.Request(key["token_uri"], data=body), timeout=30) as r:
+        c = json.loads(cred("GOOGLE_CLIENT", "google-client").read_text())["installed"]
+        t = json.loads(Path(os.environ.get("GOOGLE_TOKEN_FILE", "/var/lib/family-calendar-sync/google-token.json")).read_text())
+        body = urllib.parse.urlencode({"client_id": c["client_id"], "client_secret": c["client_secret"],
+                                       "refresh_token": t["refresh_token"], "grant_type": "refresh_token"}).encode()
+        with urllib.request.urlopen(urllib.request.Request("https://oauth2.googleapis.com/token", data=body), timeout=30) as r:
             self.token = json.load(r)["access_token"]
         self.cal = urllib.parse.quote(cal_id, safe="")
 
@@ -313,71 +387,57 @@ class Google:
                                                 "User-Agent": UA})
             try:
                 with urllib.request.urlopen(r, timeout=60) as resp:
-                    return resp.status
+                    data = resp.read()
+                    return resp.status, json.loads(data) if data else None
             except urllib.error.HTTPError as e:
                 if e.code in ok:
-                    return e.code
+                    return e.code, None
                 if e.code in (403, 429, 500, 503) and attempt < 5:   # rate limits / hiccups: back off
                     time.sleep(2 ** attempt)
                     continue
-                raise RuntimeError(f"Google {method} {path}: HTTP {e.code} {e.read()[:200]!r}")
+                raise RuntimeError(f"Google {method} {path[:60]}: HTTP {e.code} {e.read()[:200]!r}")
 
-    @staticmethod
-    def gid(uid):
-        return "kr" + uid.removeprefix("eschool-")         # base32hex-safe: lowercase hex
-
-    @staticmethod
-    def body(uid, e):
-        if e["allday"]:
-            st = f"{e['start'][:4]}-{e['start'][4:6]}-{e['start'][6:8]}"
-            en = e["end"] or day_after(st)
-            when = {"start": {"date": st}, "end": {"date": f"{en[:4]}-{en[4:6]}-{en[6:8]}"}}
-        else:
-            iso = lambda v: f"{v[:4]}-{v[4:6]}-{v[6:8]}T{v[9:11]}:{v[11:13]}:{v[13:15]}"
-            when = {"start": {"dateTime": iso(e["start"]), "timeZone": TZ}, "end": {"dateTime": iso(e["end"]), "timeZone": TZ}}
-        return {"id": Google.gid(uid), "summary": e["summary"], "description": e.get("desc", ""),
-                "location": e.get("loc", ""), **when, "status": "confirmed",
-                "transparency": "transparent" if e["transp"] == "TRANSPARENT" else "opaque",
-                **({"colorId": GCOLOR[e["color"]]} if e.get("color") in GCOLOR else {}),
-                "reminders": {"useDefault": False, "overrides": []},
-                "extendedProperties": {"private": {"source": "kraken-eschool"}}}
-
-    def upsert(self, uid, e):
-        b = self.body(uid, e)
-        if self.req("PUT", "/" + b["id"], b, ok=(404,)) == 404:      # not there yet: create with our id
-            if self.req("POST", "", b, ok=(409,)) == 409:            # id existed before (deleted): revive it
-                self.req("PUT", "/" + b["id"], b)
-
-    def delete(self, uid):
-        self.req("DELETE", "/" + self.gid(uid), ok=(404, 410))
+    def events(self, **q):
+        q = {"maxResults": "2500", "fields": "items(id,iCalUID,colorId),nextPageToken", **q}
+        while True:
+            _, page = self.req("GET", "?" + urllib.parse.urlencode(q))
+            yield from page.get("items", [])
+            if not page.get("nextPageToken"):
+                return
+            q["pageToken"] = page["nextPageToken"]
 
 
-def push_google(new):
-    """Mirror `new` into the Google calendar; only our own events, only what changed."""
-    g = CFG.get("google") or {}
-    if not g.get("calendar_id"):
-        return
-    sf = STATE / "google.json"
-    old = json.loads(sf.read_text()) if sf.exists() else {}
-    want = {u: hashlib.sha1(json.dumps(e, sort_keys=True).encode()).hexdigest() for u, e in new.items()}
-    api = Google(g["calendar_id"])
-    done = dict(old)
-    try:
-        for u in new:
-            if old.get(u) != want[u]:
-                api.upsert(u, new[u])
-                done[u] = want[u]
-        for u in [u for u in old if u not in new]:
-            api.delete(u)
-            done.pop(u, None)
-    finally:                                                    # remember progress even if a call failed
-        tmp = sf.with_suffix(".tmp")
-        tmp.write_text(json.dumps(done))
-        os.replace(tmp, sf)
-    print(f"google: {sum(1 for u in new if old.get(u) != want[u])} written, {len([u for u in old if u not in new])} deleted")
+def cmd_colors():
+    """The bot's events (by uid, colour from its own state) -> matching Google colour."""
+    st = json.loads((STATE / "events.json").read_text())
+    want = {u: GCOLOR.get(e.get("color")) for u, e in [*st["events"].items(), *st.get("handsoff", {}).items()] if e}
+    g = Google(CFG["google"]["calendar_id"])
+    n = 0
+    for ev in g.events():
+        c = want.get(ev.get("iCalUID"))
+        if c and ev.get("colorId") != c:
+            g.req("PATCH", "/" + ev["id"], {"colorId": c})
+            n += 1
+    print(f"colours: {n} set")
+
+
+def cmd_google_cleanup(dry=False):
+    """Delete the copies the old one-way mirror made through the API (marker source=kraken-eschool)."""
+    g = Google(CFG["google"]["calendar_id"])
+    old = list(g.events(privateExtendedProperty="source=kraken-eschool"))
+    print(f"{len(old)} old mirror copies" + (" (dry run)" if dry else ""))
+    if not dry:
+        for ev in old:
+            g.req("DELETE", "/" + ev["id"], ok=(404, 410))
+        print("deleted")
 
 
 # ---------------------------------------------------------------- sync
+
+def when(e):
+    return time.strftime("%a %d %b %H:%M", time.strptime(e["start"][:13], "%Y%m%dT%H%M")) if "T" in e["start"] \
+        else time.strftime("%a %d %b", time.strptime(e["start"][:8], "%Y%m%d"))
+
 
 def cmd_sync(dry=False):
     s = School()
@@ -388,63 +448,112 @@ def cmd_sync(dry=False):
     lessons = sum(1 for e in new.values() if not e["allday"] and not e.get("alarms"))
     if not lessons:
         raise RuntimeError("no lessons returned - nothing changed")     # never wipe the calendar on a bad reply
+    for e in new.values():
+        e["fmt"] = 3                       # event format version: bumping it rewrites every event once
 
     STATE.mkdir(parents=True, exist_ok=True)
     sf = STATE / "events.json"
-    old = json.loads(sf.read_text())["events"] if sf.exists() else None
+    st = json.loads(sf.read_text()) if sf.exists() else {}
+    old = st.get("events")                 # what we last wrote, per event we still manage (None: first run)
     oldev = old or {}
-    for e in new.values():
-        e["fmt"] = 2                       # event format version: bumping it rewrites every event once
-    changed = [u for u in new if oldev.get(u) != new[u]]
-    gone = [u for u in oldev if u not in new]
+    handsoff = st.get("handsoff", {})      # uid -> school version last seen (None: school cancelled it);
+    deleted = st.get("deleted", {})        #   edited / deleted by hand: never written again
+    mine = lambda u: u not in handsoff and u not in deleted
     if dry:
         kinds = {}
         for e in new.values():
             k = "assessment" if e.get("alarms") else "holiday/break" if e["allday"] else "lesson"
             kinds[k] = kinds.get(k, 0) + 1
-        print(kinds, f"- would write {len(changed)}, delete {len(gone)}")
+        print(kinds, f"- {len(handsoff)} hands-off, {len(deleted)} deleted by hand;",
+              f"would write {sum(1 for u in new if mine(u) and oldev.get(u) != new[u])}")
         for u, e in sorted(new.items(), key=lambda kv: kv[1]["start"])[:12]:
             print(" ", e["start"], e["summary"], "|", e.get("desc", ""))
         return
+
     dav = CalDAV()
     dav.ensure()
-    present = dav.ours()
-    for u in new:
-        if u in changed or u not in present:
-            dav.put(u, to_ics(u, new[u]))
-    for u in gone:
-        dav.delete(u)
-    for u in present - set(new) - set(gone):
-        if old is None or u not in oldev:
-            dav.delete(u)                                   # strays from earlier runs
+    cur = dav.items()
+
+    # what people did since the last run (in Nextcloud, or in Google and synced back)
+    missing = [u for u in oldev if u not in cur]
+    if len(missing) > max(40, len(oldev) // 10):
+        raise RuntimeError(f"{len(missing)} of {len(oldev)} events gone from the calendar at once - "
+                           "not taking that as deleted by hand; nothing changed")
+    for u in missing:
+        deleted[u] = oldev[u]
+    edited = [u for u in oldev if u in cur and fields_ics(cur[u][1]) != fields(oldev[u])]
+    for u in edited:
+        handsoff[u] = oldev[u]
+    if missing or edited:
+        print(f"by hand since the last run: {len(edited)} edited, {len(missing)} deleted - left alone from now on")
+
+    written, wrote, removed, raced = {}, 0, 0, 0
+    for u, e in new.items():
+        if not mine(u):
+            continue
+        if u in cur and u in oldev and oldev[u] == e:
+            written[u] = e
+            continue
+        ok = dav.put(u, to_ics(u, e), etag=cur[u][0]) if u in cur else dav.put(u, to_ics(u, e), new=True)
+        if ok:
+            written[u], wrote = e, wrote + 1
+        else:                               # edited in the moment between reading and writing
+            raced += 1
+            if u in oldev:
+                written[u] = oldev[u]       # next run sees the edit against what we wrote
+    for u in oldev:
+        if mine(u) and u not in new and u in cur:
+            dav.delete(u, cur[u][0])        # the school dropped it
+            removed += 1
+    for u in cur:
+        if u not in oldev and u not in new and mine(u):
+            dav.delete(u, cur[u][0])        # strays (e.g. a run that died before saving its state)
+
+    # the school changed or cancelled an event that a person had edited/deleted: tell them
+    today = time.strftime("%Y%m%d")
+    notes = []
+    for book, how in ((handsoff, "edited by hand - left as is"), (deleted, "deleted by hand - not re-added")):
+        for u, seen in list(book.items()):
+            if seen is None:
+                continue
+            now = new.get(u)
+            if now is not None and fields(now) == fields(seen):
+                continue
+            book[u] = now
+            if max(seen["start"][:8], (now or seen)["start"][:8]) < today or (now is None and book is deleted):
+                continue
+            notes.append(f"cancelled: {seen['summary']} - {when(seen)} ({how})" if now is None else
+                         f"changed: {seen['summary']} - {when(seen)} -> {now['summary']} - {when(now)} ({how})")
+
     tmp = sf.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"events": new, "updated": int(time.time())}))
+    tmp.write_text(json.dumps({"events": written, "handsoff": handsoff, "deleted": deleted, "updated": int(time.time())}))
     os.replace(tmp, sf)
-    print(f"synced {len(new)} events ({len(changed)} written, {len(gone)} deleted)")
-    try:
-        push_google(new)
-    except Exception as e:                       # Nextcloud is done; a lasting Google problem still alerts (grace)
-        raise RuntimeError(f"google mirror failed: {e!r}")
+    print(f"synced {len(written)} events ({wrote} written, {removed} deleted{f', {raced} edited meanwhile' if raced else ''});",
+          f"{len(handsoff)} hands-off, {len(deleted)} deleted by hand")
+    if notes:
+        ntfy(f"School changed edited events ({len(notes)})", "\n".join(notes))
 
     # new / moved / cancelled assessments from today on -> ntfy (not on the first run)
     if old is None:
         return
-    today = time.strftime("%Y%m%d")
-    when = lambda e: e and (e["summary"], e["start"])
     lines = []
-    for u in sorted(set(changed) | set(gone), key=lambda u: (new.get(u) or oldev.get(u))["start"]):
+    for u in sorted({u for u in set(new) | set(oldev) if mine(u)}, key=lambda u: (new.get(u) or oldev[u])["start"]):
         a, b = oldev.get(u), new.get(u)
         e = b or a
-        if not e.get("alarms") or e["start"][:8] < today or when(a) == when(b):
+        if not e.get("alarms") or e["start"][:8] < today or (a and b and (a["summary"], a["start"]) == (b["summary"], b["start"])):
             continue
-        d = time.strftime("%a %d %b %H:%M", time.strptime(e["start"][:13], "%Y%m%dT%H%M")) if "T" in e["start"] else e["start"]
-        lines.append(f"{'new' if not a else 'cancelled' if not b else 'changed'}: {e['summary']} - {d}")
+        lines.append(f"{'new' if not a else 'cancelled' if not b else 'changed'}: {e['summary']} - {when(e)}")
     if lines:
         ntfy(f"School assessments ({len(lines)})", "\n".join(lines))
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "sync":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd == "colors":
+        cmd_colors()
+    elif cmd == "google-cleanup":
+        cmd_google_cleanup(dry="--dry-run" in sys.argv)
+    elif cmd == "sync":
         GRACE_H = 12                                        # runs every 6 h: alert after ~2 failed runs
         failing = STATE / "failing-since"
         try:

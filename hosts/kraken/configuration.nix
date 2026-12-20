@@ -41,6 +41,7 @@ in
     ./immich.nix                   # Immich (native, 2026-11-29): photos on vault/photos
     ./skyroster-sync.nix           # hourly work roster (SkyRoster) -> Nextcloud calendar "roster", ntfy on changes
     ./eschooling-sync.nix          # every 6 h: school calendar (lessons, assessments + reminders) -> Nextcloud
+    ./family-calendar-sync.nix     # every 10 min: that calendar <-> the Google family calendar (two-way)
     ./uniwatch.nix                 # every 2 h: university application status page -> ntfy on any change
     ../../modules/desktop          # options only here: myDesktop.stack = "none"
     ../../modules/apps-system

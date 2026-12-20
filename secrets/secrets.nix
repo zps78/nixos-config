@@ -156,6 +156,10 @@ in
   # kraken-calendar, account calendar-sync). The target calendar is shared with its
   # email ("Make changes to events"); revoke there or delete the key in the console.
   "google-calendar-sa.age".publicKeys = [ zp-personal kraken-host ];
+  # ... and the OAuth "Desktop app" client (JSON) vdirsyncer uses to sync the family
+  # calendar two-way through Google's CalDAV; the refresh token itself lives in
+  # vdirsyncer's state on kraken, not here.
+  "vdirsyncer-google-client.age".publicKeys = [ zp-personal kraken-host ];
 
   # kraken's university application watcher (hosts/kraken/uniwatch.nix): the portal
   # login - line 1 username, line 2 password, nothing else - and its private config
