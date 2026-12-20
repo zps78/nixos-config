@@ -65,13 +65,17 @@ let
     client_secret = "$csec"
     EOF
       vdirsyncer -c "$R/config" discover family </dev/null   # never creates calendars: no one to say yes
-      vdirsyncer -c "$R/config" sync family
-      ${pkgs.python3}/bin/python3 -I ${./eschooling-sync/eschool.py} colors
+      rc=0
+      vdirsyncer -c "$R/config" sync family || rc=$?     # per-item errors (e.g. Google 403 rate limits) -> 1
+      ${pkgs.python3}/bin/python3 -I ${./eschooling-sync/eschool.py} colors   # colour what did get across
+      exit $rc
     )
 
     # Google/Nextcloud hiccups: alert (unit failure) only after 2 h of failed runs
+    # (not `if sync_all`: bash ignores set -e inside a function used as a condition)
     failing=$S/failing-since
-    if sync_all; then rm -f "$failing"; exit 0; fi
+    sync_all
+    if [ $? -eq 0 ]; then rm -f "$failing"; exit 0; fi
     now=$(date +%s)
     [ -f "$failing" ] || echo "$now" > "$failing"
     since=$(cat "$failing")
