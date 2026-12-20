@@ -433,6 +433,7 @@ def request_events(r, nums):
     num, _, rest = r["typeName"].partition(" - ")
     name = CFG.get("leave_codes", {}).get(num.strip()) or (rest or r["typeName"])
     pend = " (pendente)" if r.get("status") == "PENDING" else ""
+    st = {"status": "TENTATIVE"} if pend else {}                      # pending requests really are tentative
     if r["typeName"] in CFG.get("hidden_types", []) or num.strip() in CFG.get("hidden_types", []):
         return [(uid, None)]                               # bookkeeping entries, not days (config)
     split = X.duty.get(r["requestId"].upper())
@@ -441,18 +442,18 @@ def request_events(r, nums):
     dcol = {"color": work_color([split] if split else [], s[:10] in X.holidays)} if r.get("_kind") == "duty" else {}
     transp = "OPAQUE" if r.get("_kind") == "duty" else "TRANSPARENT"   # duties = busy (work), leave = free
     if r.get("isTimeBased"):
-        return [(uid, dict(summary=name + pend, start=hms(s), end=hms(e), allday=False, desc=desc, transp=transp, **dcol))]
+        return [(uid, dict(summary=name + pend, start=hms(s), end=hms(e), allday=False, desc=desc, transp=transp, **dcol, **st))]
     if any((r["requestId"], dd) in nums for dd in days_of(r)):   # numbered: one event per day (F01, F02, ...)
         out = []
         for dd in days_of(r):
             nxt = time.strftime("%Y%m%d", time.localtime(time.mktime(time.strptime(dd + " 12", "%Y-%m-%d %H")) + 86400))
             out.append((f"{uid}-{dd.replace('-', '')}",
                         dict(summary=nums.get((r["requestId"], dd), name) + pend, start=dd.replace("-", ""), end=nxt,
-                             allday=True, desc=desc, transp=transp)))
+                             allday=True, desc=desc, transp=transp, **st)))
         return out
     last = time.strptime(e[:10], "%Y-%m-%d")           # whole days: all-day event, DTEND is exclusive
     endx = time.strftime("%Y%m%d", time.localtime(time.mktime(last) + 36 * 3600))
-    return [(uid, dict(summary=name + pend, start=ymd(s), end=endx, allday=True, desc=desc, transp=transp, **dcol))]
+    return [(uid, dict(summary=name + pend, start=ymd(s), end=endx, allday=True, desc=desc, transp=transp, **dcol, **st))]
 
 
 def collect(emp, start, end):
@@ -523,6 +524,7 @@ def to_ics(uid, e):
              *([f"GEO:{e['geo'][0]};{e['geo'][1]}",
                 f"X-APPLE-STRUCTURED-LOCATION;VALUE=URI;X-APPLE-RADIUS=100;X-TITLE={ics_escape(e.get('loc') or '')}:"
                 f"geo:{e['geo'][0]},{e['geo'][1]}"] if e.get("geo") else []),
+             f"STATUS:{e.get('status', 'CONFIRMED')}",                  # no status = "tentative" in some apps (Tesla)
              f"TRANSP:{e['transp']}", "END:VEVENT", "END:VCALENDAR"]
     return "\r\n".join(lines) + "\r\n"
 
@@ -684,6 +686,8 @@ def cmd_sync(full=False, dry=False):
             return any(u == c or u.startswith(c + "-") for c in cancelled) or e["start"][:8] >= req_from
         return e["start"][:6] in covered
 
+    for e in new.values():
+        e["fmt"] = 2                       # event format version: bumping it rewrites every event once
     changed = [u for u in new if oldev.get(u) != new[u]]
     gone = [u for u, e in oldev.items() if u not in new and may_delete(u, e)]
 

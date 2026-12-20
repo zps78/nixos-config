@@ -214,6 +214,7 @@ def to_ics(uid, e):
              "BEGIN:VEVENT", f"UID:{uid}", "DTSTAMP:" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), *when,
              f"SUMMARY:{esc(e['summary'])}", *([f"DESCRIPTION:{esc(e['desc'])}"] if e.get("desc") else []),
              *([f"LOCATION:{esc(e['loc'])}"] if e.get("loc") else []), *([f"COLOR:{e['color']}"] if e.get("color") else []),
+             f"STATUS:{e.get('status', 'CONFIRMED')}",                  # no status = "tentative" in some apps (Tesla)
              f"TRANSP:{e['transp']}", *alarms, "END:VEVENT", "END:VCALENDAR"]
     return "\r\n".join(lines) + "\r\n"
 
@@ -392,6 +393,8 @@ def cmd_sync(dry=False):
     sf = STATE / "events.json"
     old = json.loads(sf.read_text())["events"] if sf.exists() else None
     oldev = old or {}
+    for e in new.values():
+        e["fmt"] = 2                       # event format version: bumping it rewrites every event once
     changed = [u for u in new if oldev.get(u) != new[u]]
     gone = [u for u in oldev if u not in new]
     if dry:
