@@ -653,11 +653,13 @@ def cmd_types(frm, to=None):
 
 # ---------------------------------------------------------------- projection
 # The roster system only publishes ~60 days ahead. A yearly projection (CFG "projection":
-# {"note": "...", "days": {"YYYYMMDD": "T|M|N|DC|DS|<other>"}}) fills the days after the last
-# real roster day with TENTATIVE events; each one is deleted once the real roster reaches it.
+# {"days": {"YYYYMMDD": "T|M|N|DC|DS|<other>"}}) fills the days after the last real roster
+# day with TENTATIVE events, all grey (that is what marks them as projected); each one is
+# deleted once the real roster reaches it.
 
 PROJ_SHIFTS = {"T": ("T14", "140000", "220000"), "M": ("M08", "080000", "140000"), "N": ("N22", "220000", "080000")}
 PROJ_OFF = {"DC": "Descanso Complementar", "DS": "Descanso Semanal"}
+PROJ_COLOR = CFG.get("colors", {}).get("projection", "gray")
 
 
 def next_day(d8):
@@ -666,7 +668,6 @@ def next_day(d8):
 
 def projection_events(last_real):
     p = CFG.get("projection") or {}
-    note = p.get("note", "projeção")
     ev = {}
     for d, code in sorted((p.get("days") or {}).items()):
         if d <= last_real:
@@ -675,11 +676,11 @@ def projection_events(last_real):
         if code in PROJ_SHIFTS:
             name, a, b = PROJ_SHIFTS[code]
             ev[uid] = dict(summary=name, start=f"{d}T{a}", end=f"{d if b > a else next_day(d)}T{b}", allday=False,
-                           desc=note, transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"),
-                           color=COLORS["work"], status="TENTATIVE")
+                           transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"),
+                           color=PROJ_COLOR, status="TENTATIVE")
         elif code not in PROJ_OFF or OFF_DAYS:
-            ev[uid] = dict(summary=code, start=d, end=None, allday=True,
-                           desc=" · ".join(x for x in (PROJ_OFF.get(code), note) if x), transp="TRANSPARENT", status="TENTATIVE")
+            ev[uid] = dict(summary=code, start=d, end=None, allday=True, desc=PROJ_OFF.get(code, ""),
+                           transp="TRANSPARENT", color=PROJ_COLOR, status="TENTATIVE")
     return ev
 
 
