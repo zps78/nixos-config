@@ -651,6 +651,57 @@ def cmd_types(frm, to=None):
         print(f"  {kind:<5} {name:<45} {code:<24} x{k['n']:<3} {'/'.join(sorted(k['status']))}{'  timed' if k['timed'] else ''}")
 
 
+# ---------------------------------------------------------------- projection
+# The roster system only publishes ~60 days ahead. A yearly projection (CFG "projection":
+# {"note": "...", "days": {"YYYYMMDD": "T|M|N|DC|DS|<other>"}}) fills the days after the last
+# real roster day with TENTATIVE events; each one is deleted once the real roster reaches it.
+
+PROJ_SHIFTS = {"T": ("T14", "140000", "220000"), "M": ("M08", "080000", "140000"), "N": ("N22", "220000", "080000")}
+PROJ_OFF = {"DC": "Descanso Complementar", "DS": "Descanso Semanal"}
+
+
+def next_day(d8):
+    return time.strftime("%Y%m%d", time.localtime(time.mktime(time.strptime(d8 + " 12", "%Y%m%d %H")) + 86400))
+
+
+def projection_events(last_real):
+    p = CFG.get("projection") or {}
+    note = p.get("note", "projeção")
+    ev = {}
+    for d, code in sorted((p.get("days") or {}).items()):
+        if d <= last_real:
+            continue
+        uid = f"skyroster-proj-{d}"
+        if code in PROJ_SHIFTS:
+            name, a, b = PROJ_SHIFTS[code]
+            ev[uid] = dict(summary=name, start=f"{d}T{a}", end=f"{d if b > a else next_day(d)}T{b}", allday=False,
+                           desc=note, transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"),
+                           color=COLORS["work"], status="TENTATIVE")
+        elif code not in PROJ_OFF or OFF_DAYS:
+            ev[uid] = dict(summary=code, start=d, end=None, allday=True,
+                           desc=" · ".join(x for x in (PROJ_OFF.get(code), note) if x), transp="TRANSPARENT", status="TENTATIVE")
+    return ev
+
+
+def sync_projection(dav, present, events):
+    days = [e["start"][:8] for u, e in events.items() if u.startswith("skyroster-day-")]
+    last_real = max(days) if days else "00000000"
+    want = projection_events(last_real)
+    pf = STATE_DIR / "projection.json"
+    old = json.loads(pf.read_text()) if pf.exists() else {}
+    wrote = [u for u, e in want.items() if old.get(u) != e or u not in present]
+    for u in wrote:
+        dav.put(u, to_ics(u, want[u]))
+    dropped = [u for u in present if u.startswith("skyroster-proj-") and u not in want]
+    for u in dropped:
+        dav.delete(u)
+    tmp = pf.with_suffix(".tmp")
+    tmp.write_text(json.dumps(want))
+    os.replace(tmp, pf)
+    if wrote or dropped:
+        print(f"projection: {len(want)} tentative days after {last_real} ({len(wrote)} written, {len(dropped)} now real)")
+
+
 def day_uid_date(uid):
     """YYYYMMDD of a skyroster-day-<epochDay> uid, else None."""
     if uid.startswith("skyroster-day-"):
@@ -733,6 +784,7 @@ def cmd_sync(full=False, dry=False):
             past["added" if not e_old else "removed" if not e_new else "changed"] += 1
             past["months"].add(time.strftime("%b", time.strptime(d, "%Y%m%d")) + (f" {d[:4]}" if d[:4] != today8[:4] else ""))
     print(f"synced {start}..{end}: {len(new)} events ({len(changed)} written, {len(gone)} deleted)")
+    sync_projection(dav, present, keep)
     if old is None:
         return
     if future:
