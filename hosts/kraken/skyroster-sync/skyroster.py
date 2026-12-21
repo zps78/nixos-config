@@ -662,8 +662,8 @@ PROJ_OFF = {"DC": "Descanso Complementar", "DS": "Descanso Semanal"}
 PROJ_COLOR = CFG.get("colors", {}).get("projection", "gray")
 
 
-def next_day(d8):
-    return time.strftime("%Y%m%d", time.localtime(time.mktime(time.strptime(d8 + " 12", "%Y%m%d %H")) + 86400))
+def prev_day(d8):
+    return time.strftime("%Y%m%d", time.localtime(time.mktime(time.strptime(d8 + " 12", "%Y%m%d %H")) - 86400))
 
 
 def projection_events(last_real):
@@ -675,7 +675,8 @@ def projection_events(last_real):
         uid = f"skyroster-proj-{d}"
         if code in PROJ_SHIFTS:
             name, a, b = PROJ_SHIFTS[code]
-            ev[uid] = dict(summary=name, start=f"{d}T{a}", end=f"{d if b > a else next_day(d)}T{b}", allday=False,
+            # a night shift belongs to the day it ends: N on day D = D-1 22:00 -> D 08:00 (as in the real roster)
+            ev[uid] = dict(summary=name, start=f"{d if b > a else prev_day(d)}T{a}", end=f"{d}T{b}", allday=False,
                            transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"),
                            color=PROJ_COLOR, status="TENTATIVE")
         elif code not in PROJ_OFF or OFF_DAYS:
@@ -685,7 +686,7 @@ def projection_events(last_real):
 
 
 def sync_projection(dav, present, events):
-    days = [e["start"][:8] for u, e in events.items() if u.startswith("skyroster-day-")]
+    days = [day_uid_date(u) for u in events if u.startswith("skyroster-day-")]     # the roster day, not the start
     last_real = max(days) if days else "00000000"
     want = projection_events(last_real)
     pf = STATE_DIR / "projection.json"
