@@ -399,7 +399,7 @@ in
         HARDLINK_TORRENTS_AUDIOBOOK = "false";         # scratch SSD -> array: different filesystems
         PROWLARR_ENABLED = "true";
         PROWLARR_URL = "http://127.0.0.1:9696";
-        PROWLARR_INDEXERS = "1337x,AudioBook Bay,NZBFinder,The Pirate Bay";   # the books-tagged ones
+        PROWLARR_INDEXERS = "3,5,4,2";                 # Prowlarr IDs (not names): 1337x, AudioBook Bay, NZBFinder, The Pirate Bay = the books-tagged ones
         PROWLARR_TORRENT_CLIENT = "qbittorrent";
         QBITTORRENT_URL = "http://127.0.0.1:8181";
         QBITTORRENT_CATEGORY = "shelfmark";            # -> /scratch/torrents/complete/shelfmark
