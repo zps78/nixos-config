@@ -435,12 +435,10 @@ in
                                                        # OceanofPDF searches on its own once it has a mirror (needs the bypass)
         LIBGEN_SEARCH_ENABLED = "true";                # LibGen searched directly (Anna's Archive down since 12-22), its mirrors in the UI
         USE_CF_BYPASS = "true";
-        # Byparr (same namespace) solves via squid = the home IP: Cloudflare beat the bundled
-        # Chrome from the VPN IP (OceanofPDF, 12-22). Searches use Byparr's fetched page; downloads
-        # replay its cookies from the VPN IP, which Cloudflare may refuse (cf_clearance is per IP).
-        USING_EXTERNAL_BYPASSER = "true";
-        EXT_BYPASSER_URL = "http://127.0.0.1:8191";
-        EXT_BYPASSER_TIMEOUT = "120000";               # Byparr is capped at 1.5 cores, solves take longer
+        # Bundled Chrome, inside the VPN namespace: everything stays on the VPN. (Tried Byparr
+        # 12-22: it solves via squid = the home IP, and OceanofPDF downloads still failed because
+        # its pass cookie is tied to that IP; OceanofPDF beats the bundled Chrome from the VPN IP.)
+        USING_EXTERNAL_BYPASSER = "false";
         METADATA_PROVIDER = "hardcover";               # series + position feed the audiobook folders
         HARDCOVER_ENABLED = "true";                    # HARDCOVER_API_KEY (same token as LazyLibrarian's) in the env file
       };
