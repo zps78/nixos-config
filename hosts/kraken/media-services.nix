@@ -135,7 +135,8 @@ in
   age.secrets.plex-auto-languages.file = ../../secrets/plex-auto-languages.age;
   age.secrets.fr24feed.file = ../../secrets/fr24feed.age;   # FR24FEED_FR24KEY=<key>
   # Shelfmark's download-side credentials, env file: PROWLARR_API_KEY, SABNZBD_API_KEY,
-  # QBITTORRENT_USERNAME, QBITTORRENT_PASSWORD (the same values as Homepage's widgets)
+  # QBITTORRENT_USERNAME, QBITTORRENT_PASSWORD (the same values as Homepage's widgets),
+  # HARDCOVER_API_KEY (the Hardcover token LazyLibrarian uses)
   age.secrets.shelfmark-env.file = ../../secrets/shelfmark-env.age;
   systemd.tmpfiles.rules = [ "d ${appdata}/shelfmark 0755 media users -" ];
 
@@ -405,6 +406,11 @@ in
         CALIBRE_WEB_URL = "http://192.168.1.10:12020";
         AUDIOBOOK_LIBRARY_URL = "https://audiobooks.jpc.onl";
         BOOK_LANGUAGE = "en,pt";
+        # Universal = metadata search, releases from Prowlarr (Direct = shadow-library
+        # HTTP downloads, e-books only, needs a Cloudflare bypass the Lite image lacks).
+        SEARCH_MODE = "universal";
+        METADATA_PROVIDER = "hardcover";               # series + position feed the audiobook folders
+        HARDCOVER_ENABLED = "true";                    # HARDCOVER_API_KEY (same token as LazyLibrarian's) in the env file
       };
       environmentFiles = [ config.age.secrets.shelfmark-env.path ];
       volumes = [ "${appdata}/shelfmark:/config"
