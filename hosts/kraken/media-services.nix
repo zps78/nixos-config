@@ -378,14 +378,17 @@ in
     # radarr, lidarr: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
     # bazarr: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
     # Shelfmark (2026-12-22): book + audiobook search/requests, replacing LibreSeerr.
-    # Lite image (no bundled Chromium); searches through Prowlarr (books-tagged
-    # indexers + AudioBook Bay) and hands releases to qBittorrent/SABnzbd on
-    # localhost, like the arrs; then e-books -> CWA's ingest, audiobooks -> the
-    # Audiobookshelf library in the books-layout shape (Author/{Series/}{Book N - }Title).
+    # Full image (bundled Chrome = built-in Cloudflare bypass, for Direct Download
+    # from Anna's Archive & co.; mirror URLs are added in the UI, Mirrors tab).
+    # Searches through Prowlarr (books-tagged indexers + AudioBook Bay) and hands
+    # releases to qBittorrent/SABnzbd on localhost, like the arrs; then e-books ->
+    # CWA's ingest, audiobooks -> the Audiobookshelf library in the books-layout
+    # shape (Author/{Series/}{Book N - }Title).
+    # Chrome sandbox off (the default; needs a custom seccomp profile, untested on Podman).
     # Login: local accounts (Settings -> Users; AUTH_METHOD is set in the UI once
     # the first admin exists). LAN/tailnet only for now (port 8084).
-    shelfmark = inVpn {
-      image = "ghcr.io/calibrain/shelfmark-lite:latest"; pull = "newer";
+    shelfmark = let c = inVpn {
+      image = "ghcr.io/calibrain/shelfmark:latest"; pull = "newer";
       environment = lsio // {
         INGEST_DIR = "/books";                         # e-books -> CWA ingest
         FILE_ORGANIZATION = "rename";                  # ingest folder: no sub-folders
@@ -406,9 +409,11 @@ in
         CALIBRE_WEB_URL = "http://192.168.1.10:12020";
         AUDIOBOOK_LIBRARY_URL = "https://audiobooks.jpc.onl";
         BOOK_LANGUAGE = "en,pt";
-        # Universal = metadata search, releases from Prowlarr (Direct = shadow-library
-        # HTTP downloads, e-books only, needs a Cloudflare bypass the Lite image lacks).
+        # Universal = metadata search, releases from every source (Prowlarr + Direct
+        # Download); Direct mode would search the shadow libraries only.
         SEARCH_MODE = "universal";
+        DIRECT_DOWNLOAD_ENABLED = "true";              # Anna's Archive & co. as an extra (e-book) source
+        USE_CF_BYPASS = "true";                        # built-in bypasser (not Byparr)
         METADATA_PROVIDER = "hardcover";               # series + position feed the audiobook folders
         HARDCOVER_ENABLED = "true";                    # HARDCOVER_API_KEY (same token as LazyLibrarian's) in the env file
       };
@@ -419,6 +424,9 @@ in
                   # the download clients' own paths, 1:1 (qBittorrent /scratch, SABnzbd /data/usenet)
                   "/mnt/scratch:/scratch" "/mnt/scratch/usenet:/data/usenet" ];
     };
+    # Chrome crashes tabs with Podman's 64 MB /dev/shm; cap the CPU like Byparr
+    # (Cloudflare solves spike every core and ramp the fan)
+    in c // { extraOptions = c.extraOptions ++ [ "--shm-size=1g" "--cpus=1.5" ]; };
     lazylibrarian = inVpn {
       image = "lscr.io/linuxserver/lazylibrarian:latest"; pull = "newer";
       environment = lsio;
