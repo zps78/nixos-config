@@ -1,7 +1,7 @@
 # ../../hosts/kraken/media-services.nix
 #
 # The media apps that came from karma: what's still a container
-# Kometa, Calibre-Web-Automated, LibreSeerr, LazyLibrarian, Threadfin, ytdl,
+# Kometa, Calibre-Web-Automated, Shelfmark, LazyLibrarian, Threadfin, ytdl,
 # fr24feed...), plus the shared pieces for the native ones (native-arrs.nix):
 # VPN port mapping, firewall, NFS exports, Homepage tiles.
 # App data: /srv/appdata/<app> (in /srv/appdata/karma/<app> until 2026-12;
@@ -55,7 +55,7 @@ let
   # the rest of karma's apps, on Podman's default network, published on
   # the same host ports as on karma (so their mutual references only change
   # .5 -> .10, see karmaFixup)
-  bridgeApps = [ "kometa" "calibre-web-automated" "libreseerr"
+  bridgeApps = [ "kometa" "calibre-web-automated"
                  "threadfin" "epg" "fr24feed" ];   # audiobookshelf, seerr, squid: native
 
   # VPN apps now native NixOS services (hosts/kraken/native-arrs.nix) - they
@@ -108,7 +108,6 @@ let
     edit $A/seerr/settings.json ${pkgs.jq}/bin/jq '.plex.ip = "192.168.1.10"
       | .sonarr |= map(.hostname = "192.168.1.10" | if .port == 1060 then .port = 8989 else . end)
       | .radarr |= map(.hostname = "192.168.1.10" | if .port == 1070 then .port = 7878 else . end)'
-    edit $A/libreseerr/config.json ${pkgs.jq}/bin/jq '(.ebook.url, .audiobook.url) |= sub("192\\.168\\.1\\.5:1090"; "192.168.1.10:5299")'
     for f in $A/threadfin/config/settings.json $A/threadfin/config/data/threadfin.xml $A/threadfin/config/data/threadfin.m3u; do
       [ -f "$f" ] && edit "$f" sed 's|192\.168\.1\.5:80\([56]0\)|192.168.1.10:80\1|g'
     done
@@ -118,7 +117,7 @@ let
     grep -o 'customConnections="[^"]*"' "$P"
     echo "left over (should be empty except history/backups):"
     grep -rIl --exclude-dir={cache,logs,log,Logs,backups,temp,db} -e '192\.168\.1\.5[:" ]' \
-      $A/tautulli $A/kometa $A/seerr $A/libreseerr $A/threadfin 2>/dev/null || true
+      $A/tautulli $A/kometa $A/seerr $A/threadfin 2>/dev/null || true
   '';
 
   displayNames = {
@@ -147,7 +146,7 @@ in
     SUBSYSTEM=="usb", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="2838", SYMLINK+="rtl_sdr", MODE="0660", GROUP="plugdev"
   '';
 
-  # Seerr, Kometa, LibreSeerr (Podman's default network 10.88.0.0/16)
+  # Seerr, Kometa (Podman's default network 10.88.0.0/16)
   # reach the arrs inside the VPN namespace through its port mappings
   myServices.vpnTorrent.allowedIngress = [ "192.168.1.0/24" "100.64.0.0/10" "10.88.0.0/16" ];
 
@@ -321,13 +320,7 @@ in
       ports = [ "12020:8083" ];
     };
     # audiobookshelf: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
-    libreseerr = {
-      image = "ghcr.io/zamnzim/libreseerr:latest"; pull = "newer";
-      autoStart = arrayInstalled;
-      environment = lsio;
-      volumes = [ "${appdata}/libreseerr:/app/data" ];
-      ports = [ "12030:5000" ];
-    };
+    # libreseerr: removed 2026-12-22 (replaced by Shelfmark; data left in appdata/libreseerr)
     threadfin = {
       image = "docker.io/fyb3roptik/threadfin:latest"; pull = "newer";
       autoStart = arrayInstalled;
@@ -398,7 +391,8 @@ in
     # shape (Author/{Series/}{Book N - }Title).
     # Everything stays on the VPN (no Byparr/home-IP solving: user decision 12-22).
     # Login: local accounts (AUTH_METHOD = builtin below; users zp/sc live in /config/users.db).
-    # LAN/tailnet only for now (port 8084).
+    # LAN/tailnet on :8084, and shelfmark.jpc.onl via kraken's tunnel (behind Cloudflare Access, like
+    # LibreSeerr was; origin http://192.168.15.1:8084 = the namespace address).
     shelfmark = inVpn {
       image = "ghcr.io/calibrain/shelfmark-lite:latest"; pull = "newer";
       environment = lsio // {
@@ -422,6 +416,7 @@ in
         AUDIOBOOK_LIBRARY_URL = "https://audiobooks.jpc.onl";
         BOOK_LANGUAGE = "en,pt";
         AUTH_METHOD = "builtin";                       # local accounts (zp admin, sc user; created in the UI)
+        RELEASE_SEARCH_TIMEOUT = "90";                 # Cloudflare cuts requests at 100 s (524): drop a slow source, keep the rest
         # "already in your library" badges (read-only; docs/library-check.md)
         LIBRARY_CHECK_CALIBRE_ENABLED = "true";        # CWA's metadata.db, mounted :ro below
         CALIBRE_LIBRARY_DB_PATH = "/calibre-library/metadata.db";
@@ -490,13 +485,9 @@ in
               href = "https://seerr.jpc.onl"; icon = "seerr.svg";
               description = "Plex media requests (behind Cloudflare Access)"; siteMonitor = "http://127.0.0.1:5055";
           }; }
-          { LibreSeerr = {
-              href = "https://libreseerr.jpc.onl"; icon = "https://raw.githubusercontent.com/zamnzim/Libreseerr/main/branding/LibreseerrLogo.png";
-              description = "Book/audiobook requests for LazyLibrarian (behind Cloudflare Access)"; siteMonitor = "http://127.0.0.1:12030";
-          }; }
           { Shelfmark = {
               href = "http://192.168.1.10:8084"; icon = "mdi-book-search";
-              description = "Book + audiobook search/requests (Prowlarr, Anna's Archive)";
+              description = "Book + audiobook search/requests (also shelfmark.jpc.onl, behind Cloudflare Access)";
               siteMonitor = "http://192.168.15.1:8084/api/health";
               # /api/stats with Shelfmark's read-only key (counts only, can't do
               # anything else); same value in shelfmark-env + homepage-env
