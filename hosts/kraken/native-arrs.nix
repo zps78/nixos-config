@@ -259,6 +259,7 @@ lib.mkMerge [
           radarr = cat "radarr" 0 { };
           lidarr = cat "lidarr" 0 { };
           lazylibrarian = cat "lazylibrarian" 0 { };
+          shelfmark = cat "shelfmark" 0 { };
         };
       };
     };

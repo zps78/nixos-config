@@ -129,6 +129,10 @@ in
   # environment file (FR24FEED_FR24KEY=...)
   "fr24feed.age".publicKeys = [ zp-personal kraken-host ];
 
+  # kraken's Shelfmark (media-services.nix), env file: PROWLARR_API_KEY, SABNZBD_API_KEY,
+  # QBITTORRENT_USERNAME, QBITTORRENT_PASSWORD
+  "shelfmark-env.age".publicKeys = [ zp-personal kraken-host ];
+
   "home-gateway-mac.age".publicKeys =
     [ zp-personal kuro-host krugerrand-host kepler-host kimi-host kraken-host ];
 

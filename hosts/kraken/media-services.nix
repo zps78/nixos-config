@@ -42,6 +42,7 @@ let
   vpnPorts = {
     sabnzbd = 8080; sonarr = 8989; radarr = 7878; lidarr = 8686; prowlarr = 9696;
     bazarr = 6767; lazylibrarian = 5299; byparr = 8191; ytdl = 17442;
+    shelfmark = 8084;
   };
 
   # a container inside the VPN namespace: reaches the others (and the
@@ -123,7 +124,7 @@ let
   displayNames = {
     sabnzbd = "SABnzbd"; sonarr = "Sonarr"; radarr = "Radarr"; lidarr = "Lidarr";
     prowlarr = "Prowlarr"; bazarr = "Bazarr"; lazylibrarian = "LazyLibrarian";
-    byparr = "Byparr"; ytdl = "YouTube-DL";
+    byparr = "Byparr"; ytdl = "YouTube-DL"; shelfmark = "Shelfmark";
   };
   # (karma's qBittorrent AutoRun route-epub.sh - e-books out of mixed
   # LazyLibrarian downloads into CWA's ingest - dropped 2026-12-08:
@@ -133,6 +134,10 @@ in
   # ── storage (move day) ──────────────────────────────────────────────
   age.secrets.plex-auto-languages.file = ../../secrets/plex-auto-languages.age;
   age.secrets.fr24feed.file = ../../secrets/fr24feed.age;   # FR24FEED_FR24KEY=<key>
+  # Shelfmark's download-side credentials, env file: PROWLARR_API_KEY, SABNZBD_API_KEY,
+  # QBITTORRENT_USERNAME, QBITTORRENT_PASSWORD (the same values as Homepage's widgets)
+  age.secrets.shelfmark-env.file = ../../secrets/shelfmark-env.age;
+  systemd.tmpfiles.rules = [ "d ${appdata}/shelfmark 0755 media users -" ];
 
   # the RTL-SDR stick (ADS-B receiver for the FR24 feed - sold as a DVB-T
   # stick, not used for TV): kernel DVB drivers off, /dev/rtl_sdr as on karma
@@ -371,6 +376,43 @@ in
     #   its v4 database = rpool/safe/appdata@pre-sonarr-v5
     # radarr, lidarr: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
     # bazarr: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
+    # Shelfmark (2026-12-22): book + audiobook search/requests, replacing LibreSeerr.
+    # Lite image (no bundled Chromium); searches through Prowlarr (books-tagged
+    # indexers + AudioBook Bay) and hands releases to qBittorrent/SABnzbd on
+    # localhost, like the arrs; then e-books -> CWA's ingest, audiobooks -> the
+    # Audiobookshelf library in the books-layout shape (Author/{Series/}{Book N - }Title).
+    # Login: local accounts (Settings -> Users; AUTH_METHOD is set in the UI once
+    # the first admin exists). LAN/tailnet only for now (port 8084).
+    shelfmark = inVpn {
+      image = "ghcr.io/calibrain/shelfmark-lite:latest"; pull = "newer";
+      environment = lsio // {
+        INGEST_DIR = "/books";                         # e-books -> CWA ingest
+        FILE_ORGANIZATION = "rename";                  # ingest folder: no sub-folders
+        HARDLINK_TORRENTS = "false";                   # never hardlink into an ingest folder
+        DESTINATION_AUDIOBOOK = "/audiobooks";
+        FILE_ORGANIZATION_AUDIOBOOK = "organize";
+        TEMPLATE_AUDIOBOOK_ORGANIZE = "{FirstAuthor}/{Series/}{Book SeriesPosition - }{PrimaryTitle}/{PrimaryTitle}";
+        HARDLINK_TORRENTS_AUDIOBOOK = "false";         # scratch SSD -> array: different filesystems
+        PROWLARR_ENABLED = "true";
+        PROWLARR_URL = "http://127.0.0.1:9696";
+        PROWLARR_INDEXERS = "1337x,AudioBook Bay,NZBFinder,The Pirate Bay";   # the books-tagged ones
+        PROWLARR_TORRENT_CLIENT = "qbittorrent";
+        QBITTORRENT_URL = "http://127.0.0.1:8181";
+        QBITTORRENT_CATEGORY = "shelfmark";            # -> /scratch/torrents/complete/shelfmark
+        PROWLARR_USENET_CLIENT = "sabnzbd";
+        SABNZBD_URL = "http://127.0.0.1:8080";
+        SABNZBD_CATEGORY = "shelfmark";
+        CALIBRE_WEB_URL = "http://192.168.1.10:12020";
+        AUDIOBOOK_LIBRARY_URL = "https://audiobooks.jpc.onl";
+        BOOK_LANGUAGE = "en,pt";
+      };
+      environmentFiles = [ config.age.secrets.shelfmark-env.path ];
+      volumes = [ "${appdata}/shelfmark:/config"
+                  "/mnt/scratch/books-ingest:/books"
+                  "${media}/media/audiobooks:/audiobooks"
+                  # the download clients' own paths, 1:1 (qBittorrent /scratch, SABnzbd /data/usenet)
+                  "/mnt/scratch:/scratch" "/mnt/scratch/usenet:/data/usenet" ];
+    };
     lazylibrarian = inVpn {
       image = "lscr.io/linuxserver/lazylibrarian:latest"; pull = "newer";
       environment = lsio;
@@ -442,9 +484,9 @@ in
       { Arrs = lib.mapAttrsToList (name: port: {
           ${displayNames.${name}} = {
             href = "http://192.168.1.10:${toString port}";
-            icon = if name == "ytdl" then "ytdl-material.png" else "${name}.png";
+            icon = if name == "ytdl" then "ytdl-material.png" else if name == "shelfmark" then "mdi-book-search" else "${name}.png";
             siteMonitor = "http://192.168.15.1:${toString port}";
-          } // lib.optionalAttrs (!lib.elem name [ "ytdl" "lazylibrarian" ]) {   # no Homepage widget for these
+          } // lib.optionalAttrs (!lib.elem name [ "ytdl" "lazylibrarian" "shelfmark" ]) {   # no Homepage widget for these
             # API key from secrets/homepage-env.age (HOMEPAGE_VAR_<APP>_KEY);
             # on the namespace address like siteMonitor
             widget = {
@@ -471,6 +513,7 @@ in
     # new token -> restart
     { podman-plex-auto-languages.restartTriggers = [ (builtins.hashFile "sha256" config.age.secrets.plex-auto-languages.file) ];
       podman-fr24feed.restartTriggers = [ (builtins.hashFile "sha256" config.age.secrets.fr24feed.file) ];
+      podman-shelfmark.restartTriggers = [ (builtins.hashFile "sha256" config.age.secrets.shelfmark-env.file) ];
       podman-plex-auto-languages.after = [ "plex.service" ]; }
     # the VPN ones: only with the namespace up
     (lib.genAttrs (map (n: "podman-${n}") vpnContainers) (_: {
