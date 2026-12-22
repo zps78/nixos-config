@@ -390,17 +390,17 @@ in
     # radarr, lidarr: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
     # bazarr: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
     # Shelfmark (2026-12-22): book + audiobook search/requests, replacing LibreSeerr.
-    # Full image (bundled Chrome = built-in Cloudflare bypass, for Direct Download
-    # from Anna's Archive & co.; mirror URLs are added in the UI, Mirrors tab).
+    # Lite image (no bundled browser, 12-22): no source in use needs a Cloudflare solve -
+    # LibGen and Prowlarr pass without one; the full image's Chrome lost to OceanofPDF from the VPN IP.
     # Searches through Prowlarr (books-tagged indexers + AudioBook Bay) and hands
     # releases to qBittorrent/SABnzbd on localhost, like the arrs; then e-books ->
     # CWA's ingest, audiobooks -> the Audiobookshelf library in the books-layout
     # shape (Author/{Series/}{Book N - }Title).
-    # Chrome sandbox off (the default; needs a custom seccomp profile, untested on Podman).
+    # Everything stays on the VPN (no Byparr/home-IP solving: user decision 12-22).
     # Login: local accounts (AUTH_METHOD = builtin below; users zp/sc live in /config/users.db).
     # LAN/tailnet only for now (port 8084).
-    shelfmark = let c = inVpn {
-      image = "ghcr.io/calibrain/shelfmark:latest"; pull = "newer";
+    shelfmark = inVpn {
+      image = "ghcr.io/calibrain/shelfmark-lite:latest"; pull = "newer";
       environment = lsio // {
         INGEST_DIR = "/books";                         # e-books -> CWA ingest
         FILE_ORGANIZATION = "rename";                  # ingest folder: no sub-folders
@@ -432,13 +432,9 @@ in
         # Download); Direct mode would search the shadow libraries only.
         SEARCH_MODE = "universal";
         DIRECT_DOWNLOAD_ENABLED = "true";              # shadow libraries as an extra e-book source (mirrors in the UI);
-                                                       # OceanofPDF searches on its own once it has a mirror (needs the bypass)
+                                                       # (Anna's Archive down; OceanofPDF needs a Cloudflare solve)
         LIBGEN_SEARCH_ENABLED = "true";                # LibGen searched directly (Anna's Archive down since 12-22), its mirrors in the UI
-        USE_CF_BYPASS = "true";
-        # Bundled Chrome, inside the VPN namespace: everything stays on the VPN. (Tried Byparr
-        # 12-22: it solves via squid = the home IP, and OceanofPDF downloads still failed because
-        # its pass cookie is tied to that IP; OceanofPDF beats the bundled Chrome from the VPN IP.)
-        USING_EXTERNAL_BYPASSER = "false";
+        USE_CF_BYPASS = "false";                       # Lite: no browser to solve with; a challenged site just fails
         METADATA_PROVIDER = "hardcover";               # series + position feed the audiobook folders
         HARDCOVER_ENABLED = "true";                    # HARDCOVER_API_KEY (same token as LazyLibrarian's) in the env file
       };
@@ -450,9 +446,6 @@ in
                   # the download clients' own paths, 1:1 (qBittorrent /scratch, SABnzbd /data/usenet)
                   "/mnt/scratch:/scratch" "/mnt/scratch/usenet:/data/usenet" ];
     };
-    # Chrome crashes tabs with Podman's 64 MB /dev/shm; cap the CPU like Byparr
-    # (Cloudflare solves spike every core and ramp the fan)
-    in c // { extraOptions = c.extraOptions ++ [ "--shm-size=1g" "--cpus=1.5" ]; };
     lazylibrarian = inVpn {
       image = "lscr.io/linuxserver/lazylibrarian:latest"; pull = "newer";
       environment = lsio;
