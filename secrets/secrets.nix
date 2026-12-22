@@ -130,7 +130,8 @@ in
   "fr24feed.age".publicKeys = [ zp-personal kraken-host ];
 
   # kraken's Shelfmark (media-services.nix), env file: PROWLARR_API_KEY, SABNZBD_API_KEY,
-  # QBITTORRENT_USERNAME, QBITTORRENT_PASSWORD, HARDCOVER_API_KEY
+  # QBITTORRENT_USERNAME, QBITTORRENT_PASSWORD, HARDCOVER_API_KEY,
+  # SHELFMARK_API_KEY_READONLY (= HOMEPAGE_VAR_SHELFMARK_KEY in homepage-env)
   "shelfmark-env.age".publicKeys = [ zp-personal kraken-host ];
 
   "home-gateway-mac.age".publicKeys =

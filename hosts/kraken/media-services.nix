@@ -474,6 +474,25 @@ in
               href = "https://libreseerr.jpc.onl"; icon = "https://raw.githubusercontent.com/zamnzim/Libreseerr/main/branding/LibreseerrLogo.png";
               description = "Book/audiobook requests for LazyLibrarian (behind Cloudflare Access)"; siteMonitor = "http://127.0.0.1:12030";
           }; }
+          { Shelfmark = {
+              href = "http://192.168.1.10:8084"; icon = "mdi-book-search";
+              description = "Book + audiobook search/requests (Prowlarr, Anna's Archive)";
+              siteMonitor = "http://192.168.15.1:8084/api/health";
+              # /api/stats with Shelfmark's read-only key (counts only, can't do
+              # anything else); same value in shelfmark-env + homepage-env
+              widget = {
+                type = "customapi";
+                url = "http://192.168.15.1:8084/api/stats";
+                headers."X-Api-Key" = "{{HOMEPAGE_VAR_SHELFMARK_KEY}}";
+                refreshInterval = 60000;
+                mappings = [
+                  { field.queue = "active";      label = "Downloading"; }
+                  { field.queue = "queued";      label = "Queued"; }
+                  { field.requests = "pending";  label = "Requests"; }
+                  { field.added = "total_7d";    label = "Added (7d)"; }
+                ];
+              };
+          }; }
           { "Calibre-Web" = {
               href = "http://192.168.1.10:12020"; icon = "calibre-web.svg";
               description = "E-books (Calibre-Web-Automated)"; siteMonitor = "http://127.0.0.1:12020";
@@ -498,9 +517,9 @@ in
       { Arrs = lib.mapAttrsToList (name: port: {
           ${displayNames.${name}} = {
             href = "http://192.168.1.10:${toString port}";
-            icon = if name == "ytdl" then "ytdl-material.png" else if name == "shelfmark" then "mdi-book-search" else "${name}.png";
+            icon = if name == "ytdl" then "ytdl-material.png" else "${name}.png";
             siteMonitor = "http://192.168.15.1:${toString port}";
-          } // lib.optionalAttrs (!lib.elem name [ "ytdl" "lazylibrarian" "shelfmark" ]) {   # no Homepage widget for these
+          } // lib.optionalAttrs (!lib.elem name [ "ytdl" "lazylibrarian" ]) {   # no Homepage widget for these
             # API key from secrets/homepage-env.age (HOMEPAGE_VAR_<APP>_KEY);
             # on the namespace address like siteMonitor
             widget = {
@@ -509,7 +528,7 @@ in
               key = "{{HOMEPAGE_VAR_${lib.toUpper name}_KEY}}";
             };
           };
-        }) (removeAttrs vpnPorts [ "byparr" ]);
+        }) (removeAttrs vpnPorts [ "byparr" "shelfmark" ]);   # Shelfmark: Library section
       }
     ];
     settings.layout.Arrs = { style = "row"; columns = 4; };
