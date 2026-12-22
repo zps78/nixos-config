@@ -431,7 +431,9 @@ in
         # Universal = metadata search, releases from every source (Prowlarr + Direct
         # Download); Direct mode would search the shadow libraries only.
         SEARCH_MODE = "universal";
-        DIRECT_DOWNLOAD_ENABLED = "true";              # Anna's Archive & co. as an extra (e-book) source
+        DIRECT_DOWNLOAD_ENABLED = "true";              # shadow libraries as an extra e-book source (mirrors in the UI);
+                                                       # OceanofPDF searches on its own once it has a mirror (needs the bypass)
+        LIBGEN_SEARCH_ENABLED = "true";                # LibGen searched directly (Anna's Archive down since 12-22), its mirrors in the UI
         USE_CF_BYPASS = "true";                        # built-in bypasser (not Byparr)
         USING_EXTERNAL_BYPASSER = "false";             # the bundled Chrome, not FlareSolverr/Byparr
         METADATA_PROVIDER = "hardcover";               # series + position feed the audiobook folders
