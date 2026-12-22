@@ -259,11 +259,23 @@ in
   # that isn't in allowedEgress - so exactly squid's address, nothing
   # else on the host or LAN (2026-11-27). The port is open on the bridge only.
   vpnNamespaces.airvpn.allowedEgress = [ "192.168.15.5" ];
-  networking.firewall.interfaces.airvpn-br.allowedTCPPorts = [ 3128 ];
+  networking.firewall.interfaces.airvpn-br.allowedTCPPorts = [ 3128 13378 ];   # squid; abs-airvpn-proxy (below)
   services.squid = {
     enable = true;
     configText = squidConfText;
   };
+
+  # Audiobookshelf for Shelfmark's library check (2026-12-22): ABS listens on
+  # 127.0.0.1 only, the namespace can't reach that, so a socket proxy on the
+  # bridge's host side (already in allowedEgress) forwards to it. Bridge port
+  # only; ABS still needs its own token. FreeBind: the bridge may come up later.
+  systemd.sockets.abs-airvpn-proxy = {
+    description = "Audiobookshelf on the airvpn bridge (for Shelfmark)";
+    wantedBy = [ "sockets.target" ];
+    listenStreams = [ "192.168.15.5:13378" ];
+    socketConfig.FreeBind = true;
+  };
+  # (its service: abs-airvpn-proxy in systemd.services below)
 
   # LAN access to the namespace's web UIs
   vpnNamespaces.airvpn.portMappings = lib.mapAttrsToList (_: p: { from = p; to = p; protocol = "tcp"; }) vpnPorts;
@@ -410,6 +422,12 @@ in
         AUDIOBOOK_LIBRARY_URL = "https://audiobooks.jpc.onl";
         BOOK_LANGUAGE = "en,pt";
         AUTH_METHOD = "builtin";                       # local accounts (zp admin, sc user; created in the UI)
+        # "already in your library" badges (read-only; docs/library-check.md)
+        LIBRARY_CHECK_CALIBRE_ENABLED = "true";        # CWA's metadata.db, mounted :ro below
+        CALIBRE_LIBRARY_DB_PATH = "/calibre-library/metadata.db";
+        LIBRARY_CHECK_AUDIOBOOKSHELF_ENABLED = "true";
+        AUDIOBOOKSHELF_URL = "http://192.168.15.5:13378/audiobookshelf";   # abs-airvpn-proxy; router base /audiobookshelf
+        # AUDIOBOOKSHELF_TOKEN: ABS API key, pasted in Shelfmark's UI (Settings -> General)
         # Universal = metadata search, releases from every source (Prowlarr + Direct
         # Download); Direct mode would search the shadow libraries only.
         SEARCH_MODE = "universal";
@@ -423,6 +441,7 @@ in
       volumes = [ "${appdata}/shelfmark:/config"
                   "/mnt/scratch/books-ingest:/books"
                   "${media}/media/audiobooks:/audiobooks"
+                  "${media}/media/books:/calibre-library:ro"   # folder, not the file: -wal/-shm must be visible
                   # the download clients' own paths, 1:1 (qBittorrent /scratch, SABnzbd /data/usenet)
                   "/mnt/scratch:/scratch" "/mnt/scratch/usenet:/data/usenet" ];
     };
@@ -541,6 +560,14 @@ in
   systemd.services = lib.mkMerge [
     # squid binds the bridge's host address, which only exists with the namespace up
     { squid = { after = [ "airvpn.service" ]; requires = [ "airvpn.service" ]; wantedBy = [ "airvpn.service" ]; }; }
+    { abs-airvpn-proxy = {
+        description = "Audiobookshelf proxy for the airvpn namespace";
+        serviceConfig = {
+          ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd --exit-idle-time=10min 127.0.0.1:13378";
+          PrivateTmp = true;
+          DynamicUser = true;
+        };
+    }; }
     # every container: never start on a missing appdata / array mount
     (lib.genAttrs (map (n: "podman-${n}") containerNames) (_: {
       unitConfig.RequiresMountsFor = [ appdata ] ++ lib.optionals arrayInstalled [ media "/mnt/scratch" ];
