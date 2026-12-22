@@ -385,8 +385,8 @@ in
     # CWA's ingest, audiobooks -> the Audiobookshelf library in the books-layout
     # shape (Author/{Series/}{Book N - }Title).
     # Chrome sandbox off (the default; needs a custom seccomp profile, untested on Podman).
-    # Login: local accounts (Settings -> Users; AUTH_METHOD is set in the UI once
-    # the first admin exists). LAN/tailnet only for now (port 8084).
+    # Login: local accounts (AUTH_METHOD = builtin below; users zp/sc live in /config/users.db).
+    # LAN/tailnet only for now (port 8084).
     shelfmark = let c = inVpn {
       image = "ghcr.io/calibrain/shelfmark:latest"; pull = "newer";
       environment = lsio // {
@@ -409,6 +409,7 @@ in
         CALIBRE_WEB_URL = "http://192.168.1.10:12020";
         AUDIOBOOK_LIBRARY_URL = "https://audiobooks.jpc.onl";
         BOOK_LANGUAGE = "en,pt";
+        AUTH_METHOD = "builtin";                       # local accounts (zp admin, sc user; created in the UI)
         # Universal = metadata search, releases from every source (Prowlarr + Direct
         # Download); Direct mode would search the shadow libraries only.
         SEARCH_MODE = "universal";
