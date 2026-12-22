@@ -435,6 +435,7 @@ in
                                                        # (Anna's Archive down; OceanofPDF needs a Cloudflare solve)
         LIBGEN_SEARCH_ENABLED = "true";                # LibGen searched directly (Anna's Archive down since 12-22), its mirrors in the UI
         USE_CF_BYPASS = "false";                       # Lite: no browser to solve with; a challenged site just fails
+        USING_EXTERNAL_BYPASSER = "false";             # locked: never Byparr (it solves via the home IP)
         METADATA_PROVIDER = "hardcover";               # series + position feed the audiobook folders
         HARDCOVER_ENABLED = "true";                    # HARDCOVER_API_KEY (same token as LazyLibrarian's) in the env file
       };
