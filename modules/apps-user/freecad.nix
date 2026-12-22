@@ -54,13 +54,15 @@ in
       in). Zero third-party Python deps, so just the repo linked into
       Mod/ like FreeCADMCP above.
 
-      It defaults to Google Gemini, which needs a paid API key entered in
-      its Settings panel. To use it for free instead, switch its
-      "Provider" dropdown to "Ollama / LM Studio" and point the Server URL
-      at krieger's ollama container (see myServices.aiStack in
-      modules/services/ai-stack.nix): http://krieger:11434 - this is the
-      distinction that got GPT4FreeCAD dropped from this config
-      previously, so it's worth restating up front this time.
+      It defaults to Google Gemini (paid API key). Free instead: kraken's
+      Strata (hosts/kraken/strata.nix) via the addon's "OpenAI" provider,
+      which takes a custom endpoint AND sends a Bearer key (Strata needs
+      one; the "Ollama / LM Studio" provider sends none):
+        endpoint http://kraken:8091/v1/chat/completions
+        model    qwen4-35b-a3b-gsq-rco-iq3_xxs, API key = Strata's key
+      Settings live in FreeCAD's user.cfg (Preferences/Mod/GPT4FreeCAD), not
+      here. The first request after Strata's idle stop takes 1-2 min (the
+      addon gives up after 120 s - just retry).
     '';
   };
 
