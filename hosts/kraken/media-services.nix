@@ -414,6 +414,7 @@ in
         SEARCH_MODE = "universal";
         DIRECT_DOWNLOAD_ENABLED = "true";              # Anna's Archive & co. as an extra (e-book) source
         USE_CF_BYPASS = "true";                        # built-in bypasser (not Byparr)
+        USING_EXTERNAL_BYPASSER = "false";             # the bundled Chrome, not FlareSolverr/Byparr
         METADATA_PROVIDER = "hardcover";               # series + position feed the audiobook folders
         HARDCOVER_ENABLED = "true";                    # HARDCOVER_API_KEY (same token as LazyLibrarian's) in the env file
       };
