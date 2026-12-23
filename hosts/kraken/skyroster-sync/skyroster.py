@@ -213,14 +213,15 @@ def team_requests(start, end, emp):
     static list). Same window as the rest (no own day counting any more)."""
     if "request_types" not in PATHS:
         return []
-    fetch = lambda: {str(t["id"]).upper(): t.get("name") or t.get("rosterCode") or "?"
+    # {type id: [name "742 - Férias Operacionais", SkyRoster's code "LF"]}
+    fetch = lambda: {str(t["id"]).upper(): [t.get("name") or t.get("rosterCode") or "?", t.get("rosterCode") or ""]
                      for r in [api("GET", PATHS["request_types"])] for k in ("leaveTypes", "dutyTypes") for t in (r.get(k) or [])}
     try:
-        names = static("request_types", fetch)
+        names = static("request_types_v2", fetch)
         lists = [(kind, team_list(key, start, end, emp)) for kind, key in (("leave", "leave"), ("duty", "duty_all")) if key in TEAM_PATHS]
         if any(str(x.get("requestTypeId") or "").upper() not in names for _, xs in lists for x in xs):
-            static_drop("request_types")           # a type we don't know yet: fetch the list again
-            names = static("request_types", fetch)
+            static_drop("request_types_v2")        # a type we don't know yet: fetch the list again
+            names = static("request_types_v2", fetch)
     except Exception as e:
         print(f"note: request types unavailable ({e!r}) - no leave/duty")
         return []
@@ -233,7 +234,8 @@ def team_requests(start, end, emp):
                 continue
             fix = lambda t: t + ":00" if len(t) == 16 else t          # "2026-11-19T00:00" -> seconds too
             out.append({"requestId": str(x["id"]), "startDateTime": fix(s), "endDateTime": fix(e),
-                        "typeName": names.get(str(x.get("requestTypeId") or "").upper(), "?"),
+                        "typeName": names.get(str(x.get("requestTypeId") or "").upper(), ["?"])[0],
+                        "rosterCode": names.get(str(x.get("requestTypeId") or "").upper(), ["", ""])[1],
                         "status": x.get("requestStatus"), "isTimeBased": bool(p.get("timeBased")), "_kind": kind})
     return out
 
@@ -581,10 +583,10 @@ def request_events(r, nums):
     if r.get("status") not in ("APPROVED", "PENDING"):
         return [(uid, None)]
     s, e = r["startDateTime"], r["endDateTime"]
-    # title = short code from CFG["leave_codes"] ({"<type number>": "<code>"}, keyed by the
-    # type number before " - "); unknown types keep their name. Full name -> description.
     num, _, rest = r["typeName"].partition(" - ")
-    name = CFG.get("leave_codes", {}).get(num.strip()) or (rest or r["typeName"])
+    # title = SkyRoster's own code for the type (LF, DA, FV, IM, fp...), as its grid shows it;
+    # CFG["leave_codes"] only for deliberate exceptions; no code at all -> the type's name
+    name = CFG.get("leave_codes", {}).get(num.strip()) or r.get("rosterCode") or (rest or r["typeName"])
     pend = " (pendente)" if r.get("status") == "PENDING" else ""
     st = {"status": "TENTATIVE"} if pend else {}                      # pending requests really are tentative
     if r["typeName"] in CFG.get("hidden_types", []) or num.strip() in CFG.get("hidden_types", []):
