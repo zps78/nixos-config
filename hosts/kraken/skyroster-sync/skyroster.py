@@ -201,10 +201,43 @@ SHIFT_CODES = {k.upper(): v for k, v in CFG.get("shift_codes", {}).items()}
 # them. Fetched once per run for everyone selected (TEAM_EMPS), one month per request, then
 # FILTERED to the person: work_by_date / extensions are keyed by date and start time, so
 # another person's entry must never reach this person's lookups.
-TEAM_PATHS = {k: PATHS[p] for k, p in (("work", "team_work"), ("extensions", "team_extensions"),
-                                        ("swaps", "team_swaps")) if p in PATHS}
+TEAM_PATHS = {k: PATHS[p] for k, p in (("work", "team_work"), ("extensions", "team_extensions"), ("swaps", "team_swaps"),
+                                        ("duty_all", "team_duty"), ("leave", "team_leave")) if p in PATHS}
 TEAM_EMPS = []                 # employee ids of the colleagues in this run (set by the sync loop)
 _team_cache = {}
+def team_requests(start, end, emp):
+    """A colleague's leave + duty requests in the shape of my personal lists (requestId,
+    start/endDateTime, typeName "742 - Férias ...", status, isTimeBased, _kind), so the SAME
+    request rules apply (codes, F01 numbering, duties as work, pending = tentative, cancelled =
+    removed). The team lists only carry a type id: names from the request-types list. Fetched
+    from 1 January of the window's first year, so per-year numbering counts from the start."""
+    if "request_types" not in PATHS:
+        return []
+    if "request_types" not in _shared:
+        try:
+            r = api("GET", PATHS["request_types"])
+            _shared["request_types"] = {str(t["id"]).upper(): t.get("name") or t.get("rosterCode") or "?"
+                                        for k in ("leaveTypes", "dutyTypes") for t in (r.get(k) or [])}
+        except Exception as e:
+            print(f"note: request types unavailable ({e!r}) - no colleague leave")
+            return []
+    names = _shared["request_types"]
+    out = []
+    for kind, key in (("leave", "leave"), ("duty", "duty_all")):
+        if key not in TEAM_PATHS:
+            continue
+        for x in team_list(key, start[:4] + "-01-01", end, emp):
+            p = x.get("requestPeriod") or {}
+            s, e = p.get("startDateTime") or "", p.get("endDateTime") or ""
+            if not s or not e:
+                continue
+            fix = lambda t: t + ":00" if len(t) == 16 else t          # "2026-11-19T00:00" -> seconds too
+            out.append({"requestId": str(x["id"]), "startDateTime": fix(s), "endDateTime": fix(e),
+                        "typeName": names.get(str(x.get("requestTypeId") or "").upper(), "?"),
+                        "status": x.get("requestStatus"), "isTimeBased": bool(p.get("timeBased")), "_kind": kind})
+    return out
+
+
 # the same for everyone, fetched once per run: shift types, the team list (trade partners' names),
 # the observed holidays (the company's list, identical for every team member)
 SHARED_LISTS = ("shift_types", "employees")
@@ -219,14 +252,14 @@ def team_list(key, start, end, emp):
     if ck not in _team_cache:
         out, seen = [], set()
         try:
-            for a, b in months(start, end):
-                r = api("POST", TEAM_PATHS[key], {"startDate": a + "T00:00:00", "endDate": b + "T23:59:59",
-                                                  "employeeIds": TEAM_EMPS or [emp]})
-                for i in (r if isinstance(r, list) else r.get("result") or []):
-                    k = i.get("id") or json.dumps(i, sort_keys=True)
-                    if k not in seen:
-                        seen.add(k)
-                        out.append(i)
+            # one request for the whole window (checked: same entries as one request per month)
+            r = api("POST", TEAM_PATHS[key], {"startDate": start + "T00:00:00", "endDate": end + "T23:59:59",
+                                              "employeeIds": TEAM_EMPS or [emp]})
+            for i in (r if isinstance(r, list) else r.get("result") or []):
+                k = i.get("id") or json.dumps(i, sort_keys=True)
+                if k not in seen:
+                    seen.add(k)
+                    out.append(i)
         except Exception as e:
             print(f"note: team {key} unavailable ({e!r}) - plainer labels")
             out = []
@@ -529,7 +562,7 @@ def request_events(r, nums):
 
 def collect(emp, start, end, own=True):
     """Everything in start..end plus what each part of it may delete (own=False: a colleague -
-    team lists instead of my personal ones, and no leave/duty requests: those lists are mine).
+    the team-wide lists instead of my personal ones, leave and duties included).
     People are synced one after the other, so the module-level X is this person's for the run.
     covered = months (YYYYMM) that returned shifts - only there may missing day events be deleted
     (a month without data = not published yet or a hiccup, never "all removed");
@@ -544,7 +577,7 @@ def collect(emp, start, end, own=True):
         if any(d.get("shift") for d in days):
             covered.add(a[:7].replace("-", ""))
         ev.update(shift_events(days))
-    reqs = requests_list() if own else []
+    reqs = requests_list() if own else team_requests(start, end, emp)
     nums = numbering(reqs)
     cancelled, req_from = set(), None
     for r in reqs:
