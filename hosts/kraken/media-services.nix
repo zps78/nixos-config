@@ -320,7 +320,7 @@ in
       ports = [ "12020:8083" ];
     };
     # audiobookshelf: native since 2026-11-29 (hosts/kraken/native-arrs.nix)
-    # libreseerr: removed 2026-12-22 (replaced by Shelfmark; data left in appdata/libreseerr)
+    # libreseerr: removed 2026-12-22 (replaced by Shelfmark; its appdata deleted 12-23)
     threadfin = {
       image = "docker.io/fyb3roptik/threadfin:latest"; pull = "newer";
       autoStart = arrayInstalled;
@@ -486,8 +486,8 @@ in
               description = "Plex media requests (behind Cloudflare Access)"; siteMonitor = "http://127.0.0.1:5055";
           }; }
           { Shelfmark = {
-              href = "http://192.168.1.10:8084"; icon = "mdi-book-search";
-              description = "Book + audiobook search/requests (also shelfmark.jpc.onl, behind Cloudflare Access)";
+              href = "https://shelfmark.jpc.onl"; icon = "mdi-book-search";
+              description = "Book + audiobook requests (behind Cloudflare Access)";
               siteMonitor = "http://192.168.15.1:8084/api/health";
               # /api/stats with Shelfmark's read-only key (counts only, can't do
               # anything else); same value in shelfmark-env + homepage-env
