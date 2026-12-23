@@ -580,11 +580,13 @@ def collect(emp, start, end, own=True):
     team = "team_work" in PATHS
     X = Extras(emp=emp, team=(start, end) if team or not own else None)
     ev, covered = {}, set()
-    for a, b in months(start, end):
-        days = roster_days(emp, a, b)
-        if any(d.get("shift") for d in days):
-            covered.add(a[:7].replace("-", ""))
-        ev.update(shift_events(days))
+    # the whole window in one request (checked: identical to one request per month); "covered"
+    # = months that returned shifts, as before - only there may missing day events be deleted
+    days = roster_days(emp, start, end)
+    for d in days:
+        if d.get("shift"):
+            covered.add(time.strftime("%Y%m", time.gmtime(d["epochDay"] * 86400)))
+    ev.update(shift_events(days))
     reqs = team_requests(start, end, emp) if "team_leave" in PATHS else requests_list() if own else []
     nums = numbering(reqs)
     cancelled, req_from = set(), None
