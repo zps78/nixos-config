@@ -999,6 +999,18 @@ def day_uid_date(uid):
     return None
 
 
+
+def my_id():
+    """My employee id: asked once, then kept in the state dir (it never changes)."""
+    f = STATE_DIR / "me.json"
+    try:
+        return json.loads(f.read_text())["id"]
+    except Exception:
+        emp = api("GET", PATHS["me"])["result"]["userId"]
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({"id": emp}))
+        return emp
+
 # ---------------------------------------------------------------- people
 # Me (Nextcloud, alerts, my leave/duty lists, my projection) plus the colleagues in the private
 # config, each to their own calendar with the SAME rules (everything above):
@@ -1028,7 +1040,7 @@ def cmd_sync(full=False, dry=False, person=None):
     state = p["state"]
     state.mkdir(parents=True, exist_ok=True)
 
-    emp = p["emp"] or api("GET", PATHS["me"])["result"]["userId"]
+    emp = p["emp"] or my_id()
     now = time.time()
     day = lambda off: time.strftime("%Y-%m-%d", time.localtime(now + off * 86400))
     start, end = (full_from(now), day(FULL_FUTURE)) if full else (day(-HOURLY_PAST), day(HOURLY_FUTURE))
@@ -1140,7 +1152,7 @@ if __name__ == "__main__":
             raise SystemExit(f"no person {only!r} (keys: {', '.join(p['key'] for p in all_people(include_disabled=True))})")
         for p in people:                         # my employee id too: I am in the team lists like everyone
             if not p["emp"]:
-                p["emp"] = api("GET", PATHS["me"])["result"]["userId"]
+                p["emp"] = my_id()
         TEAM_EMPS[:] = [p["emp"] for p in people]
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         lock = open(STATE_DIR / "lock", "w")
