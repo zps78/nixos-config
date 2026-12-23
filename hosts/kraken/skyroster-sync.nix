@@ -1,7 +1,7 @@
 # ../../hosts/kraken/skyroster-sync.nix
 #
 # Work roster (SkyRoster) -> Nextcloud calendar "SkyRoster" (URL .../calendars/zp/roster/;
-# display name; "NAV" is kept for the work Outlook calendar) (2026-12-17). Every 3 h (today-7..+60 days)
+# display name; "NAV" is kept for the work Outlook calendar) (2026-12-17). Hourly for me, every 3 h for the colleagues (today-7..+60 days)
 # and nightly at 02:00 (1st of the month 3 months back ..+120 days, rolling; corrections to recent months):
 # fetch my roster (shifts, days off, approved/pending leave and duties) and
 # mirror it into the calendar - one event per
@@ -26,7 +26,7 @@
 # The login asks for a long-lived (offline) session, renewed by every run; if
 # it's ever rejected the unit fails at once -> myServices.alerts sends
 # "skyroster-sync failed" with "... log in again: sudo skyroster-login". Other
-# errors get a 5 h grace (= the 3rd failed 3-hourly run alerts) (failing-since in the state dir) before they alert;
+# errors get a grace (3 h for my hourly run, 5 h for the colleagues' 3-hourly one; failing-since in the state dir) before they alert;
 # an empty roster is an error, never "delete everything".
 #
 # The session lives in /var/lib/skyroster-sync/session.json (root 0600); the
@@ -44,8 +44,10 @@ let
     exec env ${env} ${pkgs.python3}/bin/python3 -I ${script} "$@"
   '';
   runs = {
-    skyroster-sync      = { what = "every 3 h";       args = "";       when = "*-*-* 00/3:00:00";    timeout = "10min"; };
-    skyroster-sync-full = { what = "nightly, 3 months back"; args = " --full"; when = "*-*-* 02:00:00"; timeout = "20min"; };
+    # grace = hours of failures before the unit fails (-> alert): ~3 runs for the frequent ones
+    skyroster-sync      = { what = "hourly, me";             args = " --person me";  when = "hourly";           timeout = "5min";  grace = "3"; };
+    skyroster-sync-team = { what = "every 3 h, colleagues";  args = " --colleagues"; when = "*-*-* 00/3:00:00"; timeout = "10min"; grace = "5"; };
+    skyroster-sync-full = { what = "nightly, 3 months back"; args = " --full";       when = "*-*-* 02:00:00";   timeout = "20min"; grace = "3"; };
   };
   login = pkgs.writeShellScriptBin "skyroster-login" ''
     exec env ${env} ${pkgs.python3}/bin/python3 -I ${script} login
@@ -57,12 +59,12 @@ in
 
   environment.systemPackages = [ cli login ];
 
-  # every 3 h (00, 03, 06 ...): today-7 .. +60 days, alerts on changes from today on
+  # hourly (me) / every 3 h at 00, 03, 06 ... (colleagues): today-7 .. +60 days, alerts (mine) on changes from today on
   # nightly 02:00 (--full): 1st of the month 3 months back .. +120 days (rolling) - corrected past days
   # as one quiet summary ("Past roster updated"), far-future changes as a silent alert.
   # Each run only touches its own window; a lock keeps them from overlapping.
   systemd.services = lib.mapAttrs (name: v: {
-    description = "Work roster -> Nextcloud calendar sync (${v.what})";
+    description = "Work roster -> calendar sync (${v.what})";
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
     environment = {
@@ -71,7 +73,7 @@ in
       NEXTCLOUD_URL = "https://${config.myServices.nextcloud.hostName}";
       NEXTCLOUD_USER = "zp";
       NTFY_SERVER = lib.optionalString config.myServices.alerts.enable config.myServices.alerts.server;
-      SKYROSTER_GRACE_HOURS = "5";        # runs are 3 h apart: alert on the 3rd failure in a row
+      SKYROSTER_GRACE_HOURS = v.grace;
     };
     serviceConfig = {
       Type = "oneshot";

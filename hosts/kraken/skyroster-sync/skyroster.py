@@ -8,7 +8,8 @@
                        mirror the roster into the Nextcloud calendar: hourly window
                        (today-7..+60, ntfy on changes) or --full (from 3 months back
                        to +120: silent alert for future changes, quiet summary for past)
-  skyroster.py sync ... --person KEY   only that person (me or a colleague key); --dry-run lists
+  skyroster.py sync ... --person KEY   only that person (me or a colleague key); --colleagues: all
+                       but me; --dry-run lists
                        each event with its colour and description
   skyroster.py people  the team (name, short name, id) to pick colleagues for the config
   skyroster.py google-login  once: Google sign-in (the calendars this app creates for colleagues)
@@ -1083,6 +1084,8 @@ if __name__ == "__main__":
         full, dry = "--full" in sys.argv, "--dry-run" in sys.argv
         only = sys.argv[sys.argv.index("--person") + 1] if "--person" in sys.argv else None
         people = [p for p in all_people(include_disabled=bool(only)) if only in (None, p["key"])]
+        if "--colleagues" in sys.argv:          # the colleagues' own schedule (mine runs more often)
+            people = [p for p in people if not p["own"]]
         if not people:
             raise SystemExit(f"no person {only!r} (keys: {', '.join(p['key'] for p in all_people(include_disabled=True))})")
         TEAM_EMPS[:] = [p["emp"] for p in people if not p["own"]]
