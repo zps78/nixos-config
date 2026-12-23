@@ -11,6 +11,7 @@
   skyroster.py sync ... --person KEY   only that person (me or a colleague key); --dry-run lists
                        each event with its colour and description
   skyroster.py people  the team (name, short name, id) to pick colleagues for the config
+  skyroster.py google-login  once: Google sign-in (the calendars this app creates for colleagues)
   skyroster.py types FROM [TO]  shift + leave/duty types seen, with counts
 
 The session (OIDC refresh token of the roster web client) lives in
@@ -614,8 +615,159 @@ class CalDAV:
     def put(self, uid, ics):
         self.req("PUT", self.cal + uid + ".ics", ics, {"Content-Type": "text/calendar; charset=utf-8"})
 
+    def put_event(self, uid, e):
+        self.put(uid, to_ics(uid, e))
+
     def delete(self, uid):
         self.req("DELETE", self.cal + uid + ".ics", ok=(200, 204, 404))
+
+
+# ---------------------------------------------------------------- Google Calendar (colleagues)
+# The same event dicts through the Calendar API (Google's CalDAV would drop the colours).
+# Sign-in: `skyroster google-login` (the family sync's OAuth "Desktop app" client, its own
+# token in $SKYROSTER_STATE/google-token.json), scope calendar.app.created = only calendars
+# this app made itself - never the primary or the family calendar. So the sync creates each
+# colleague's calendar and keeps its id in their state dir; the user shares it in the UI.
+
+GOOGLE_SCOPE = "https://www.googleapis.com/auth/calendar.app.created"
+GOOGLE_TOKEN = STATE_DIR / "google-token.json"
+# event colours (the rule names above, CSS) -> Google's palette ids
+GCOLOR = {"red": "11", "orange": "6", "yellow": "5", "green": "10", "blue": "9", "gray": "8"}   # Tomato, Tangerine, Banana, Basil, Blueberry, Graphite
+
+
+def google_client():
+    f = os.environ.get("GOOGLE_CLIENT_FILE") or os.path.join(os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent"), "google-client")
+    return json.loads(Path(f).read_text())["installed"]
+
+
+def cmd_google_login():
+    c = google_client()
+    verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    state, redirect = secrets.token_urlsafe(16), "http://127.0.0.1:8765/"
+    print("1. Open this link, sign in with the Google account that should own the calendars, allow:\n")
+    print("https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
+        "client_id": c["client_id"], "redirect_uri": redirect, "response_type": "code", "scope": GOOGLE_SCOPE,
+        "access_type": "offline", "prompt": "consent", "state": state,
+        "code_challenge": challenge, "code_challenge_method": "S256"}) + "\n")
+    print("2. The browser then fails to open a 127.0.0.1 page - that's expected.")
+    print("   Copy that page's FULL address from the address bar and paste it here.\n")
+    q = urllib.parse.parse_qs(urllib.parse.urlsplit(input("address: ").strip()).query)
+    if "error" in q:
+        raise SystemExit(f"Google refused: {q['error'][0]}")
+    if q.get("state", [""])[0] != state or "code" not in q:
+        raise SystemExit("that address doesn't belong to this sign-in - run google-login again")
+    body = urllib.parse.urlencode({"client_id": c["client_id"], "client_secret": c["client_secret"], "code": q["code"][0],
+                                   "redirect_uri": redirect, "grant_type": "authorization_code", "code_verifier": verifier}).encode()
+    with urllib.request.urlopen(urllib.request.Request("https://oauth2.googleapis.com/token", data=body), timeout=30) as r:
+        tok = json.load(r)
+    if not tok.get("refresh_token"):
+        raise SystemExit("Google sent no refresh token - remove the app's access at myaccount.google.com and try again")
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    fd = os.open(GOOGLE_TOKEN, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump({"refresh_token": tok["refresh_token"], "scope": tok.get("scope")}, f)
+    print("signed in to Google; token stored")
+
+
+class GoogleCal:
+    API = "https://www.googleapis.com/calendar/v3"
+
+    def __init__(self, person):
+        if not GOOGLE_TOKEN.exists():
+            raise SystemExit("no Google sign-in - run: sudo skyroster google-login")
+        c, t = google_client(), json.loads(GOOGLE_TOKEN.read_text())
+        body = urllib.parse.urlencode({"client_id": c["client_id"], "client_secret": c["client_secret"],
+                                       "refresh_token": t["refresh_token"], "grant_type": "refresh_token"}).encode()
+        try:
+            with urllib.request.urlopen(urllib.request.Request("https://oauth2.googleapis.com/token", data=body), timeout=30) as r:
+                self.token = json.load(r)["access_token"]
+        except urllib.error.HTTPError as e:
+            if e.code in (400, 401):
+                raise SystemExit(f"Google sign-in rejected (HTTP {e.code}) - log in again: sudo skyroster google-login")
+            raise
+        self.p, self.idfile = person, person["state"] / "google-calendar.json"
+        self.cal = json.loads(self.idfile.read_text())["id"] if self.idfile.exists() else None
+
+    def req(self, method, path, body=None, ok=()):
+        for attempt in range(6):
+            sep = "&" if "?" in path else "?"
+            r = urllib.request.Request(f"{self.API}{path}{sep}sendUpdates=none", method=method,
+                                       data=json.dumps(body).encode() if body is not None else None,
+                                       headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json",
+                                                "User-Agent": UA})
+            try:
+                with urllib.request.urlopen(r, timeout=60) as resp:
+                    data = resp.read()
+                    return resp.status, json.loads(data) if data else None
+            except urllib.error.HTTPError as e:
+                if e.code in ok:
+                    return e.code, None
+                if e.code in (403, 429, 500, 503) and attempt < 5:   # rate limits / hiccups: back off
+                    time.sleep(2 ** attempt)
+                    continue
+                raise RuntimeError(f"Google {method} {path[:70]}: HTTP {e.code} {e.read()[:200]!r}")
+
+    def ev_path(self, eid=""):
+        return f"/calendars/{urllib.parse.quote(self.cal, safe='')}/events" + (f"/{eid}" if eid else "")
+
+    @staticmethod
+    def gid(uid):
+        """Google event ids allow only 0-9 a-v: a hash of our uid (iCalUID keeps the uid itself)."""
+        return hashlib.sha1(uid.encode()).hexdigest()
+
+    def ensure_calendar(self):
+        if self.cal:
+            st, _ = self.req("GET", f"/calendars/{urllib.parse.quote(self.cal, safe='')}", ok=(404,))
+            if st != 404:
+                return
+        name = self.p.get("calendar") or f"SkyRoster-{self.p['key']}"
+        _, c = self.req("POST", "/calendars", {"summary": name, "timeZone": LOCAL_TZ,
+                                               "description": "Escala SkyRoster (sincronizada automaticamente)"})
+        self.cal = c["id"]
+        tmp = self.idfile.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"id": self.cal, "name": name}))
+        os.replace(tmp, self.idfile)
+        print(f"created Google calendar {name!r}")
+
+    def our_hrefs(self):
+        out, q = set(), {"maxResults": "2500", "showDeleted": "false", "fields": "items(iCalUID),nextPageToken",
+                         "privateExtendedProperty": "source=kraken-skyroster"}
+        while True:
+            _, page = self.req("GET", self.ev_path() + "?" + urllib.parse.urlencode(q))
+            out |= {i["iCalUID"] for i in page.get("items", []) if i.get("iCalUID")}
+            if not page.get("nextPageToken"):
+                return out
+            q["pageToken"] = page["nextPageToken"]
+
+    @staticmethod
+    def body(uid, e):
+        nxt = lambda d8: time.strftime("%Y-%m-%d", time.localtime(time.mktime(time.strptime(d8 + " 12", "%Y%m%d %H")) + 86400))
+        dash = lambda d8: f"{d8[:4]}-{d8[4:6]}-{d8[6:8]}"
+        if e["allday"]:
+            when = {"start": {"date": dash(e["start"])}, "end": {"date": dash(e["end"]) if e.get("end") else nxt(e["start"])}}
+        else:
+            t = lambda s: f"{dash(s[:8])}T{s[9:11]}:{s[11:13]}:{s[13:15]}"
+            when = {"start": {"dateTime": t(e["start"]), "timeZone": LOCAL_TZ},
+                    "end": {"dateTime": t(e["end"]), "timeZone": LOCAL_TZ}}
+        return {"id": GoogleCal.gid(uid), "iCalUID": uid, "summary": e["summary"], **when,
+                "description": e.get("desc") or "", "location": e.get("loc") or "",
+                **({"colorId": GCOLOR[e["color"]]} if e.get("color") in GCOLOR else {}), "transparency": "transparent" if e["transp"] == "TRANSPARENT" else "opaque",
+                "status": "tentative" if e.get("status") == "TENTATIVE" else "confirmed",
+                "reminders": {"useDefault": False},              # never ping the calendar's owner for a colleague's shift
+                "extendedProperties": {"private": {"source": "kraken-skyroster"}}}
+
+    def put_event(self, uid, e):
+        b = self.body(uid, e)
+        st, _ = self.req("PUT", self.ev_path(b["id"]), b, ok=(404,))
+        if st == 404:                                      # new: insert (a deleted one with this id answers 409)
+            st, _ = self.req("POST", self.ev_path(), b, ok=(409,))
+            if st == 409:
+                self.req("PUT", self.ev_path(b["id"]), b)
+        time.sleep(0.1)                                    # gentle on the first full backfill
+
+    def delete(self, uid):
+        self.req("DELETE", self.ev_path(self.gid(uid)), ok=(404, 410))
 
 
 # ---------------------------------------------------------------- sync + change alerts
@@ -737,7 +889,7 @@ def sync_projection(dav, present, events, state=STATE_DIR):
     old = json.loads(pf.read_text()) if pf.exists() else {}
     wrote = [u for u, e in want.items() if old.get(u) != e or u not in present]
     for u in wrote:
-        dav.put(u, to_ics(u, want[u]))
+        dav.put_event(u, want[u])
     dropped = [u for u in present if u.startswith("skyroster-proj-") and u not in want]
     for u in dropped:
         dav.delete(u)
@@ -813,14 +965,14 @@ def cmd_sync(full=False, dry=False, person=None):
         print(f"{len(new)} events {start}..{end}; would write {len(changed)}, delete {len(gone)}")
         return
 
-    if p["sink"] != "nextcloud":
-        raise RuntimeError(f"calendar type {p['sink']!r} for {p['key']} not available yet - dry-run only")
-    dav = CalDAV()
+    dav = CalDAV() if p["sink"] == "nextcloud" else GoogleCal(p) if p["sink"] == "google" else None
+    if dav is None:
+        raise RuntimeError(f"unknown calendar type {p['sink']!r} for {p['key']}")
     dav.ensure_calendar()
     present = dav.our_hrefs()
     for u in new:
         if u in changed or u not in present:
-            dav.put(u, to_ics(u, new[u]))
+            dav.put_event(u, new[u])
     for u in gone:
         dav.delete(u)
     # strays on the server we have no record of (e.g. state lost): day events in a covered month of the window
@@ -922,6 +1074,8 @@ if __name__ == "__main__":
                     print(f"{p['key']}: sync failed ({err!r}); retrying next run - failing for {hours:.1f} h, alert after {GRACE_H:g} h")
         if failures:
             raise SystemExit("sync failing - " + "; ".join(failures))
+    elif cmd == "google-login":   # once: Google sign-in for the colleagues' calendars
+        cmd_google_login()
     elif cmd == "people":     # the team list, to pick colleagues for the config (name, short name, id)
         for e in sorted(api("GET", PATHS["employees"]).get("result", []), key=lambda e: (e.get("personalData") or {}).get("displayName") or ""):
             pd = e.get("personalData") or {}

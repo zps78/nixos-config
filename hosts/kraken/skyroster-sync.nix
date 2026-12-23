@@ -16,6 +16,8 @@
 #   sudo skyroster people       the team (name, short name, id) - colleagues go in the private
 #                               config "people" and get their own calendar, same rules
 #   sudo skyroster sync --person KEY --dry-run   preview one person (colour + description)
+#   sudo skyroster google-login once: Google sign-in for the colleagues' calendars (scope:
+#                               only calendars this app creates; token in the state dir)
 #   sudo systemctl start skyroster-sync-full   the nightly full run, now
 #   sudo systemctl start skyroster-sync ; journalctl -u skyroster-sync
 #
@@ -36,7 +38,8 @@ let
   script = ./skyroster-sync/skyroster.py;
   env = "SKYROSTER_STATE=/var/lib/skyroster-sync SKYROSTER_CONFIG=${config.age.secrets.skyroster-config.path}"
     + " SKYROSTER_CALENDAR=roster NEXTCLOUD_URL=https://${config.myServices.nextcloud.hostName} NEXTCLOUD_USER=zp"
-    + " NEXTCLOUD_PASSWORD_FILE=${config.age.secrets.skyroster-nextcloud.path}";   # for backfill/types by hand
+    + " NEXTCLOUD_PASSWORD_FILE=${config.age.secrets.skyroster-nextcloud.path}"   # for backfill/types by hand
+    + " GOOGLE_CLIENT_FILE=${config.age.secrets.vdirsyncer-google-client.path}";   # google-login, --person dry runs
   cli = pkgs.writeShellScriptBin "skyroster" ''
     exec env ${env} ${pkgs.python3}/bin/python3 -I ${script} "$@"
   '';
@@ -77,6 +80,8 @@ in
       LoadCredential = [
         "config:${config.age.secrets.skyroster-config.path}"
         "nextcloud:${config.age.secrets.skyroster-nextcloud.path}"
+        # colleagues' Google calendars: the family sync's OAuth client (family-calendar-sync.nix)
+        "google-client:${config.age.secrets.vdirsyncer-google-client.path}"
       ] ++ lib.optional config.myServices.alerts.enable "ntfy-topic:${config.age.secrets.ntfy-topic.path}";
       TimeoutStartSec = v.timeout;
       NoNewPrivileges = true;
