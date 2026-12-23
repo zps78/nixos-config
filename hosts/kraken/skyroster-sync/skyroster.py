@@ -209,24 +209,24 @@ def team_requests(start, end, emp):
     """A colleague's leave + duty requests in the shape of my personal lists (requestId,
     start/endDateTime, typeName "742 - Férias ...", status, isTimeBased, _kind), so the SAME
     request rules apply (codes, F01 numbering, duties as work, pending = tentative, cancelled =
-    removed). The team lists only carry a type id: names from the request-types list. Fetched
-    from 1 January of the window's first year, so per-year numbering counts from the start."""
+    removed). The team lists only carry a type id: names from the request-types list (a daily
+    static list). Same window as the rest (no own day counting any more)."""
     if "request_types" not in PATHS:
         return []
-    if "request_types" not in _shared:
-        try:
-            r = api("GET", PATHS["request_types"])
-            _shared["request_types"] = {str(t["id"]).upper(): t.get("name") or t.get("rosterCode") or "?"
-                                        for k in ("leaveTypes", "dutyTypes") for t in (r.get(k) or [])}
-        except Exception as e:
-            print(f"note: request types unavailable ({e!r}) - no colleague leave")
-            return []
-    names = _shared["request_types"]
+    fetch = lambda: {str(t["id"]).upper(): t.get("name") or t.get("rosterCode") or "?"
+                     for r in [api("GET", PATHS["request_types"])] for k in ("leaveTypes", "dutyTypes") for t in (r.get(k) or [])}
+    try:
+        names = static("request_types", fetch)
+        lists = [(kind, team_list(key, start, end, emp)) for kind, key in (("leave", "leave"), ("duty", "duty_all")) if key in TEAM_PATHS]
+        if any(str(x.get("requestTypeId") or "").upper() not in names for _, xs in lists for x in xs):
+            static_drop("request_types")           # a type we don't know yet: fetch the list again
+            names = static("request_types", fetch)
+    except Exception as e:
+        print(f"note: request types unavailable ({e!r}) - no leave/duty")
+        return []
     out = []
-    for kind, key in (("leave", "leave"), ("duty", "duty_all")):
-        if key not in TEAM_PATHS:
-            continue
-        for x in team_list(key, start[:4] + "-01-01", end, emp):
+    for kind, xs in lists:
+        for x in xs:
             p = x.get("requestPeriod") or {}
             s, e = p.get("startDateTime") or "", p.get("endDateTime") or ""
             if not s or not e:
@@ -238,10 +238,56 @@ def team_requests(start, end, emp):
     return out
 
 
-# the same for everyone, fetched once per run: shift types, the team list (trade partners' names),
-# the observed holidays (the company's list, identical for every team member)
+# Slow-changing lists, the same for everyone: shift types, the team list (trade partners' names),
+# the observed holidays (the company's list, identical for every team member) and the leave/duty
+# type names. Fetched by the nightly run and kept in the state dir for a day; hourly runs reuse
+# them, and refetch one at once (static_drop) when the data shows something it doesn't know - a
+# new shift or leave type, an unknown trade partner.
 SHARED_LISTS = ("shift_types", "employees")
-_shared = {}
+STATIC_FILE = STATE_DIR / "static.json"
+STATIC_MAX_AGE = 30 * 3600
+STATIC_REFRESH = False          # the nightly run sets it: refetch everything
+_shared = {}                    # this run's values
+_static = None                  # the cache file: {key: {"t": fetched at, "v": value}}
+
+
+def static(key, fetch):
+    global _static
+    if key in _shared:
+        return _shared[key]
+    if _static is None:
+        _static = {}
+        if not STATIC_REFRESH:
+            try:
+                _static = json.loads(STATIC_FILE.read_text())
+            except Exception:
+                pass
+    c = _static.get(key)
+    if c and time.time() - c["t"] < STATIC_MAX_AGE:
+        _shared[key] = c["v"]
+    else:
+        _shared[key] = fetch()                 # raises on failure: nothing cached
+        _static[key] = {"t": time.time(), "v": _shared[key]}
+        try:
+            STATE_DIR.mkdir(parents=True, exist_ok=True)
+            tmp = STATIC_FILE.with_suffix(".tmp")
+            tmp.write_text(json.dumps(_static))
+            os.replace(tmp, STATIC_FILE)
+        except OSError as e:
+            print(f"note: could not keep {key} for later runs ({e!r})")
+    return _shared[key]
+
+
+def static_drop(key):
+    """Forget a cached list: the next static() call fetches it again (once per run)."""
+    if key not in _refetched:
+        _refetched.add(key)
+        _shared.pop(key, None)
+        if _static:
+            _static.pop(key, None)
+
+
+_refetched = set()
 
 # (the team-wide roster request answers 500 to this client even with one id,
 # though the web app uses it: rosters stay one request per person per month)
@@ -283,18 +329,14 @@ class Extras:
         if not load:
             return
         if emp and "holidays" in PATHS:     # the organisation's observed holidays (not the official list)
-            # the same list for the whole team: fetched once per run (for the first person), reused
-            if "holidays" not in _shared:
-                try:
-                    r = api("POST", PATHS["holidays"], {"employeeIds": [emp]})
-                    hs = set()
-                    for lst in (r.get("result") or {}).values():
-                        for h in lst:
-                            hs.add((h.get("observed") or h["dateTime"])[:10])
-                    _shared["holidays"] = hs
-                except Exception as e:
-                    print(f"note: holidays unavailable ({e!r}) - no holiday colour")
-            self.holidays = set(_shared.get("holidays", ()))
+            # the same list for the whole team: a daily static list (fetched for the first person)
+            def fetch():
+                r = api("POST", PATHS["holidays"], {"employeeIds": [emp]})
+                return sorted({(h.get("observed") or h["dateTime"])[:10] for lst in (r.get("result") or {}).values() for h in lst})
+            try:
+                self.holidays = set(static("holidays", fetch))
+            except Exception as e:
+                print(f"note: holidays unavailable ({e!r}) - no holiday colour")
         for t in self._get("shift_types", lambda r: r.get("result", [])):
             if t.get("rosterCode"):
                 self.codes[t["id"].upper()] = t["rosterCode"]
@@ -324,9 +366,14 @@ class Extras:
         self.trades = {}
         swaps = self._get("swaps", lambda r: r.get("result", [])) if emp else []
         if swaps:
-            names = {e["id"].upper(): nice_name((e.get("personalData") or {}).get("displayName") or "")
-                     for e in self._get("employees", lambda r: r.get("result", []))}
+            team = lambda: {e["id"].upper(): nice_name((e.get("personalData") or {}).get("displayName") or "")
+                            for e in self._get("employees", lambda r: r.get("result", []))}
+            names = team()
             me = emp.upper()
+            partners = {(w.get(f) or "").upper() for w in swaps for f in ("firstEmployeeId", "secondEmployeeId")} - {"", me}
+            if partners - set(names):                  # someone not in the kept team list: fetch it again
+                static_drop("employees")
+                names = team()
             for w in swaps:
                 if w.get("requestStatus") != "APPROVED":
                     continue
@@ -347,20 +394,19 @@ class Extras:
 
     def _get(self, key, pick):
         if self.team is not None:              # a colleague: team-wide lists, never my personal ones
-            if key in TEAM_PATHS:
-                a, b = self.team
-                if key == "duty_all":             # same request as the duty requests (team_requests): from 1 January
-                    a = a[:4] + "-01-01"
-                return team_list(key, a, b, self.emp)
+            if key in TEAM_PATHS:                  # (duties: the same request as team_requests uses)
+                return team_list(key, self.team[0], self.team[1], self.emp)
             if key == "duty_all":
                 return []
         if key not in PATHS:
             return []
         try:
-            if key in SHARED_LISTS:            # the same for everyone: once per run
-                if key not in _shared:
-                    _shared[key] = api("GET", PATHS[key])
-                return pick(_shared[key]) or []
+            if key in SHARED_LISTS:            # the same for everyone: a daily static list
+                fetch = lambda: api("GET", PATHS[key])
+                if key == "employees":             # keep only what is used: id + display name
+                    fetch = lambda: {"result": [{"id": e.get("id"), "personalData": {"displayName": (e.get("personalData") or {}).get("displayName")}}
+                                                for e in api("GET", PATHS[key]).get("result", [])]}
+                return pick(static(key, fetch)) or []
             return pick(api("GET", PATHS[key])) or []
         except Exception as e:
             print(f"note: {key} unavailable ({e!r}) - plainer labels")
@@ -578,11 +624,18 @@ def collect(emp, start, end, own=True):
     # everyone (me too) from the team-wide lists when they are configured - one source for all;
     # my personal lists are the fallback (and cmd_types still uses them)
     team = "team_work" in PATHS
-    X = Extras(emp=emp, team=(start, end) if team or not own else None)
     ev, covered = {}, set()
     # the whole window in one request (checked: identical to one request per month); "covered"
     # = months that returned shifts, as before - only there may missing day events be deleted
     days = roster_days(emp, start, end)
+    if "shift_types" in PATHS and not STATIC_REFRESH:   # a shift type the kept list doesn't know: refetch it
+        try:
+            known = {t["id"].upper() for t in static("shift_types", lambda: api("GET", PATHS["shift_types"])).get("result", [])}
+            if {(d["shift"].get("shiftTypeId") or "").upper() for d in days if d.get("shift")} - known - {""}:
+                static_drop("shift_types")
+        except Exception:
+            pass
+    X = Extras(emp=emp, team=(start, end) if team or not own else None)
     for d in days:
         if d.get("shift"):
             covered.add(time.strftime("%Y%m", time.gmtime(d["epochDay"] * 86400)))
@@ -788,10 +841,8 @@ class GoogleCal:
         return f"/calendars/{urllib.parse.quote(self.cal, safe='')}/events" + (f"/{eid}" if eid else "")
 
     def ensure_calendar(self):
-        if self.cal:
-            st, _ = self.req("GET", f"/calendars/{urllib.parse.quote(self.cal, safe='')}", ok=(404,))
-            if st != 404:
-                return
+        if self.cal:                    # known: trust it - our_hrefs() recreates it if the listing says 404
+            return
         name = self.p.get("calendar") or f"SkyRoster-{self.p['key']}"
         _, c = self.req("POST", "/calendars", {"summary": name, "timeZone": LOCAL_TZ,
                                                "description": "Escala SkyRoster (sincronizada automaticamente)"})
@@ -807,7 +858,12 @@ class GoogleCal:
         out, q = set(), {"maxResults": "2500", "showDeleted": "false", "fields": "items(id,iCalUID),nextPageToken",
                          "privateExtendedProperty": "source=kraken-skyroster"}
         while True:
-            _, page = self.req("GET", self.ev_path() + "?" + urllib.parse.urlencode(q))
+            st, page = self.req("GET", self.ev_path() + "?" + urllib.parse.urlencode(q), ok=(404,))
+            if st == 404:                  # the calendar is gone (deleted by hand): make a new one, empty
+                print(f"Google calendar for {self.p['key']} not found - creating it again")
+                self.cal = None
+                self.ensure_calendar()
+                return out
             for i in page.get("items", []):
                 if i.get("iCalUID"):
                     self.ids[i["iCalUID"]] = i["id"]
@@ -1145,6 +1201,7 @@ if __name__ == "__main__":
         import fcntl
         GRACE_H = float(os.environ.get("SKYROSTER_GRACE_HOURS", "3"))
         full, dry = "--full" in sys.argv, "--dry-run" in sys.argv
+        STATIC_REFRESH = full                    # the nightly run refreshes the daily static lists
         only = sys.argv[sys.argv.index("--person") + 1] if "--person" in sys.argv else None
         people = [p for p in all_people(include_disabled=bool(only)) if only in (None, p["key"])]
         if "--colleagues" in sys.argv:          # the colleagues' own schedule (mine runs more often)
