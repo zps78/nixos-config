@@ -661,10 +661,11 @@ GOOGLE_SCOPE = "https://www.googleapis.com/auth/calendar.app.created"
 GOOGLE_TOKEN = STATE_DIR / "google-token.json"
 # event colours (the rule names above, CSS) -> Google's palette ids
 GCOLOR = {"red": "11", "orange": "6", "yellow": "5", "green": "10", "blue": "9", "gray": "8"}   # Tomato, Tangerine, Banana, Basil, Blueberry, Graphite
-# Google shows event colours only to the calendar's owner - people it is shared with see one colour.
-# So the colour also goes into the title as a marker (Google calendars only; Nextcloud keeps real colours).
-GMARK = {"red": "🔴", "orange": "🟠", "yellow": "🟡", "green": "🟢", "gray": "◌", **CFG.get("google_markers", {})}
-GFMT = 3            # Google event format: bumping it rewrites every colleague event once (markers came in 3)
+# Google shows event colours to the owner and to people who may "make changes to events"; with
+# "see all event details" only the calendar colour. Colleagues get edit access (2026-12-23), so no
+# title markers by default; CFG "google_markers" ({"red": "🔴", ...}) would add them again.
+GMARK = dict(CFG.get("google_markers", {}))
+GFMT = 4            # Google event format: bumping it rewrites every colleague event once (3 = markers, 4 = none)
 
 
 def google_client():
