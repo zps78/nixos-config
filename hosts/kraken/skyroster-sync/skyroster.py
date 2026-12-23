@@ -193,6 +193,13 @@ TEAM_PATHS = {k: PATHS[p] for k, p in (("work", "team_work"), ("extensions", "te
                                         ("swaps", "team_swaps")) if p in PATHS}
 TEAM_EMPS = []                 # employee ids of the colleagues in this run (set by the sync loop)
 _team_cache = {}
+# the same for everyone, fetched once per run: shift types, the team list (trade partners' names),
+# the observed holidays (the company's list, identical for every team member)
+SHARED_LISTS = ("shift_types", "employees")
+_shared = {}
+
+# (the team-wide roster request answers 500 to this client even with one id,
+# though the web app uses it: rosters stay one request per person per month)
 
 
 def team_list(key, start, end, emp):
@@ -231,13 +238,18 @@ class Extras:
         if not load:
             return
         if emp and "holidays" in PATHS:     # the organisation's observed holidays (not the official list)
-            try:
-                r = api("POST", PATHS["holidays"], {"employeeIds": [emp]})
-                for lst in (r.get("result") or {}).values():
-                    for h in lst:
-                        self.holidays.add((h.get("observed") or h["dateTime"])[:10])
-            except Exception as e:
-                print(f"note: holidays unavailable ({e!r}) - no holiday colour")
+            # the same list for the whole team: fetched once per run (for the first person), reused
+            if "holidays" not in _shared:
+                try:
+                    r = api("POST", PATHS["holidays"], {"employeeIds": [emp]})
+                    hs = set()
+                    for lst in (r.get("result") or {}).values():
+                        for h in lst:
+                            hs.add((h.get("observed") or h["dateTime"])[:10])
+                    _shared["holidays"] = hs
+                except Exception as e:
+                    print(f"note: holidays unavailable ({e!r}) - no holiday colour")
+            self.holidays = set(_shared.get("holidays", ()))
         for t in self._get("shift_types", lambda r: r.get("result", [])):
             if t.get("rosterCode"):
                 self.codes[t["id"].upper()] = t["rosterCode"]
@@ -297,6 +309,10 @@ class Extras:
         if key not in PATHS:
             return []
         try:
+            if key in SHARED_LISTS:            # the same for everyone: once per run
+                if key not in _shared:
+                    _shared[key] = api("GET", PATHS[key])
+                return pick(_shared[key]) or []
             return pick(api("GET", PATHS[key])) or []
         except Exception as e:
             print(f"note: {key} unavailable ({e!r}) - plainer labels")
@@ -910,15 +926,15 @@ def day_uid_date(uid):
 # ---------------------------------------------------------------- people
 # Me (Nextcloud, alerts, my leave/duty lists, my projection) plus the colleagues in the private
 # config, each to their own calendar with the SAME rules (everything above):
-#   "people": {"<key>": {"name": "...", "employee": "<employee id>", "sink": "google",
+#   "people": {"<key>": {"name": "...", "employee": "<employee id>", "sink": "google", "enabled": true,
 #                        "calendar": "<calendar name>"}}
 # Names and ids live only in the private config; the repo just sees the loop. Colleagues get no
 # alerts and no projection (that rotation is mine), and their state in <state>/people/<key>/.
 
-def all_people():
+def all_people(include_disabled=False):
     out = [dict(key="me", name="me", emp=None, own=True, notify=True, sink="nextcloud", state=STATE_DIR)]
     for k, c in (CFG.get("people") or {}).items():
-        if c.get("enabled", True):
+        if include_disabled or c.get("enabled", True):
             out.append(dict(key=k, name=c.get("name", k), emp=c["employee"], own=False, notify=False,
                             sink=c.get("sink", "google"), calendar=c.get("calendar"), state=STATE_DIR / "people" / k))
     return out
@@ -1038,9 +1054,9 @@ if __name__ == "__main__":
         GRACE_H = float(os.environ.get("SKYROSTER_GRACE_HOURS", "3"))
         full, dry = "--full" in sys.argv, "--dry-run" in sys.argv
         only = sys.argv[sys.argv.index("--person") + 1] if "--person" in sys.argv else None
-        people = [p for p in all_people() if only in (None, p["key"])]
+        people = [p for p in all_people(include_disabled=bool(only)) if only in (None, p["key"])]
         if not people:
-            raise SystemExit(f"no person {only!r} (keys: {', '.join(p['key'] for p in all_people())})")
+            raise SystemExit(f"no person {only!r} (keys: {', '.join(p['key'] for p in all_people(include_disabled=True))})")
         TEAM_EMPS[:] = [p["emp"] for p in people if not p["own"]]
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         lock = open(STATE_DIR / "lock", "w")
