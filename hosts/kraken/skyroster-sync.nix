@@ -13,6 +13,9 @@
 #                               paste back the address you land on
 #   sudo skyroster status       state of the stored session
 #   sudo skyroster types FROM   shift + leave/duty types seen since FROM (to fill the codes)
+#   sudo skyroster people       the team (name, short name, id) - colleagues go in the private
+#                               config "people" and get their own calendar, same rules
+#   sudo skyroster sync --person KEY --dry-run   preview one person (colour + description)
 #   sudo systemctl start skyroster-sync-full   the nightly full run, now
 #   sudo systemctl start skyroster-sync ; journalctl -u skyroster-sync
 #

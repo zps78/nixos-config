@@ -8,6 +8,9 @@
                        mirror the roster into the Nextcloud calendar: hourly window
                        (today-15..+60, ntfy on changes) or --full (since FULL_FROM
                        to +120: silent alert for future changes, quiet summary for past)
+  skyroster.py sync ... --person KEY   only that person (me or a colleague key); --dry-run lists
+                       each event with its colour and description
+  skyroster.py people  the team (name, short name, id) to pick colleagues for the config
   skyroster.py types FROM [TO]  shift + leave/duty types seen, with counts
 
 The session (OIDC refresh token of the roster web client) lives in
@@ -180,15 +183,50 @@ OFF_DAYS = os.environ.get("SKYROSTER_OFF_DAYS", "1") == "1"   # DC/DS as all-day
 # PATHS["shift_types"]) > a code built from the start time (M <12:00, T 12-21, N 22+).
 SHIFT_CODES = {k.upper(): v for k, v in CFG.get("shift_codes", {}).items()}
 
+# Colleagues (CFG "people"): the same data as my personal lists, from the team-wide versions
+# the team calendar uses - POST {"startDate", "endDate", "employeeIds"} -> entries for all of
+# them. Fetched once per run for everyone selected (TEAM_EMPS), one month per request, then
+# FILTERED to the person: work_by_date / extensions are keyed by date and start time, so
+# another person's entry must never reach this person's lookups.
+TEAM_PATHS = {k: PATHS[p] for k, p in (("work", "team_work"), ("extensions", "team_extensions"),
+                                        ("swaps", "team_swaps")) if p in PATHS}
+TEAM_EMPS = []                 # employee ids of the colleagues in this run (set by the sync loop)
+_team_cache = {}
+
+
+def team_list(key, start, end, emp):
+    ck = (key, start, end)
+    if ck not in _team_cache:
+        out, seen = [], set()
+        try:
+            for a, b in months(start, end):
+                r = api("POST", TEAM_PATHS[key], {"startDate": a + "T00:00:00", "endDate": b + "T23:59:59",
+                                                  "employeeIds": TEAM_EMPS or [emp]})
+                for i in (r if isinstance(r, list) else r.get("result") or []):
+                    k = i.get("id") or json.dumps(i, sort_keys=True)
+                    if k not in seen:
+                        seen.add(k)
+                        out.append(i)
+        except Exception as e:
+            print(f"note: team {key} unavailable ({e!r}) - plainer labels")
+            out = []
+        _team_cache[ck] = out
+    me = emp.upper()
+    return [i for i in _team_cache[ck]
+            if me in {str(i.get(f) or "").upper() for f in ("employeeId", "firstEmployeeId", "secondEmployeeId")}]
+
 
 class Extras:
     """Optional per-run data: official shift codes and who pays the extra hours (hours bank
     BHT vs overtime TS) for substitutions, extensions and duties. Any list that fails to
     load just means plainer labels - never a failed sync."""
 
-    def __init__(self, load=True, emp=None):
+    def __init__(self, load=True, emp=None, team=None):
+        """team=(start, end): a colleague - work requests, extensions and trades come from the
+        team-wide lists for that window (filtered to emp); no personal duty list."""
         self.codes, self.work, self.ext, self.duty, self.holidays = {}, {}, {}, {}, set()
         self.off_types, self.work_by_date, self.type_names, self.trades = set(), {}, {}, {}
+        self.emp, self.team = emp, team
         if not load:
             return
         if emp and "holidays" in PATHS:     # the organisation's observed holidays (not the official list)
@@ -249,8 +287,12 @@ class Extras:
                     self.trades.setdefault(g["date"][:10], []).append(
                         (w.get("approvalDateInEpochSeconds") or 0, names.get(other.upper(), ""), code(g), code(r), tid(g)))
 
-    @staticmethod
-    def _get(key, pick):
+    def _get(self, key, pick):
+        if self.team is not None:              # a colleague: team-wide lists, never my personal ones
+            if key in TEAM_PATHS:
+                return team_list(key, self.team[0], self.team[1], self.emp)
+            if key == "duty_all":
+                return []
         if key not in PATHS:
             return []
         try:
@@ -456,22 +498,24 @@ def request_events(r, nums):
     return [(uid, dict(summary=name + pend, start=ymd(s), end=endx, allday=True, desc=desc, transp=transp, **dcol, **st))]
 
 
-def collect(emp, start, end):
-    """Everything in start..end plus what each part of it may delete:
+def collect(emp, start, end, own=True):
+    """Everything in start..end plus what each part of it may delete (own=False: a colleague -
+    team lists instead of my personal ones, and no leave/duty requests: those lists are mine).
+    People are synced one after the other, so the module-level X is this person's for the run.
     covered = months (YYYYMM) that returned shifts - only there may missing day events be deleted
     (a month without data = not published yet or a hiccup, never "all removed");
     cancelled = request uids SkyRoster now reports as cancelled/rejected (incl. their per-day events);
     req_from = oldest request date the lists return (they only hold recent requests, so
     older leave events are never deleted for being absent)."""
     global X
-    X = Extras(emp=emp)
+    X = Extras(emp=emp, team=None if own else (start, end))
     ev, covered = {}, set()
     for a, b in months(start, end):
         days = roster_days(emp, a, b)
         if any(d.get("shift") for d in days):
             covered.add(a[:7].replace("-", ""))
         ev.update(shift_events(days))
-    reqs = requests_list()
+    reqs = requests_list() if own else []
     nums = numbering(reqs)
     cancelled, req_from = set(), None
     for r in reqs:
@@ -685,11 +729,11 @@ def projection_events(last_real):
     return ev
 
 
-def sync_projection(dav, present, events):
+def sync_projection(dav, present, events, state=STATE_DIR):
     days = [day_uid_date(u) for u in events if u.startswith("skyroster-day-")]     # the roster day, not the start
     last_real = max(days) if days else "00000000"
     want = projection_events(last_real)
-    pf = STATE_DIR / "projection.json"
+    pf = state / "projection.json"
     old = json.loads(pf.read_text()) if pf.exists() else {}
     wrote = [u for u, e in want.items() if old.get(u) != e or u not in present]
     for u in wrote:
@@ -711,25 +755,42 @@ def day_uid_date(uid):
     return None
 
 
-def cmd_sync(full=False, dry=False):
+# ---------------------------------------------------------------- people
+# Me (Nextcloud, alerts, my leave/duty lists, my projection) plus the colleagues in the private
+# config, each to their own calendar with the SAME rules (everything above):
+#   "people": {"<key>": {"name": "...", "employee": "<employee id>", "sink": "google",
+#                        "calendar": "<calendar name>"}}
+# Names and ids live only in the private config; the repo just sees the loop. Colleagues get no
+# alerts and no projection (that rotation is mine), and their state in <state>/people/<key>/.
+
+def all_people():
+    out = [dict(key="me", name="me", emp=None, own=True, notify=True, sink="nextcloud", state=STATE_DIR)]
+    for k, c in (CFG.get("people") or {}).items():
+        if c.get("enabled", True):
+            out.append(dict(key=k, name=c.get("name", k), emp=c["employee"], own=False, notify=False,
+                            sink=c.get("sink", "google"), calendar=c.get("calendar"), state=STATE_DIR / "people" / k))
+    return out
+
+
+def cmd_sync(full=False, dry=False, person=None):
     """hourly: today-HOURLY_PAST .. today+HOURLY_FUTURE, alerts for changes from today on.
     full (nightly): FULL_FROM .. today+FULL_FUTURE, future changes as a silent alert,
-    past changes as a quiet one-line summary. Each run only touches its own window."""
-    import fcntl
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    lock = open(STATE_DIR / "lock", "w")
-    fcntl.flock(lock, fcntl.LOCK_EX)         # the nightly and hourly runs never write at the same time
+    past changes as a quiet one-line summary. Each run only touches its own window.
+    The caller holds the run lock (one run at a time, people one after the other)."""
+    p = person or all_people()[0]
+    state = p["state"]
+    state.mkdir(parents=True, exist_ok=True)
 
-    emp = api("GET", PATHS["me"])["result"]["userId"]
+    emp = p["emp"] or api("GET", PATHS["me"])["result"]["userId"]
     now = time.time()
     day = lambda off: time.strftime("%Y-%m-%d", time.localtime(now + off * 86400))
     start, end = (FULL_FROM, day(FULL_FUTURE)) if full else (day(-HOURLY_PAST), day(HOURLY_FUTURE))
-    new, covered, cancelled, req_from = collect(emp, start, end)
+    new, covered, cancelled, req_from = collect(emp, start, end, own=p["own"])
     if not covered:
         raise RuntimeError(f"roster API returned no shifts for {start}..{end} - nothing changed")
     s8, e8 = start.replace("-", ""), end.replace("-", "")
 
-    state_file = STATE_DIR / "events.json"
+    state_file = state / "events.json"
     old = json.loads(state_file.read_text()) if state_file.exists() else None
     allold = (old or {}).get("events", {})
     oldev = {u: e for u, e in allold.items() if s8 <= e["start"][:8] <= e8}     # this run's window only
@@ -745,11 +806,15 @@ def cmd_sync(full=False, dry=False):
     gone = [u for u, e in oldev.items() if u not in new and may_delete(u, e)]
 
     if dry:
+        print(f"== {p['name']}")
         for u in sorted(new, key=lambda u: new[u]["start"]):
-            print(f"{day_of(new[u])}  {label(new[u])}")
+            e = new[u]
+            print(f"{day_of(e)}  {label(e, True):<18} {e.get('color') or '':<7} {e.get('desc') or ''}")
         print(f"{len(new)} events {start}..{end}; would write {len(changed)}, delete {len(gone)}")
         return
 
+    if p["sink"] != "nextcloud":
+        raise RuntimeError(f"calendar type {p['sink']!r} for {p['key']} not available yet - dry-run only")
     dav = CalDAV()
     dav.ensure_calendar()
     present = dav.our_hrefs()
@@ -785,9 +850,10 @@ def cmd_sync(full=False, dry=False):
         else:
             past["added" if not e_old else "removed" if not e_new else "changed"] += 1
             past["months"].add(time.strftime("%b", time.strptime(d, "%Y%m%d")) + (f" {d[:4]}" if d[:4] != today8[:4] else ""))
-    print(f"synced {start}..{end}: {len(new)} events ({len(changed)} written, {len(gone)} deleted)")
-    sync_projection(dav, present, keep)
-    if old is None:
+    print(f"synced {p['name']} {start}..{end}: {len(new)} events ({len(changed)} written, {len(gone)} deleted)")
+    if p["own"]:
+        sync_projection(dav, present, keep, state)
+    if old is None or not p["notify"]:
         return
     if future:
         if full:
@@ -815,28 +881,52 @@ if __name__ == "__main__":
         # Login problems fail the unit at once (-> alert "log in again"). Anything else
         # (roster system/CDN/Nextcloud/DNS hiccups, empty roster) is retried by the next
         # hourly run and only fails the unit once it has lasted GRACE_H hours.
+        # Each person has their own grace; one person failing never stops the others.
+        import fcntl
         GRACE_H = float(os.environ.get("SKYROSTER_GRACE_HOURS", "3"))
-        full = "--full" in sys.argv
-        failing = STATE_DIR / ("failing-since-full" if full else "failing-since")
-        try:
-            cmd_sync(full=full, dry="--dry-run" in sys.argv)
-            failing.unlink(missing_ok=True)
-        except SystemExit as e:
-            if "log in again" in str(e) or "no session" in str(e):
-                raise
-            err = e
-        except Exception as e:
-            err = e
-        else:
-            err = None
-        if err is not None:
-            since = float(failing.read_text()) if failing.exists() else time.time()
-            if not failing.exists():
-                failing.write_text(str(since))
-            hours = (time.time() - since) / 3600
-            if hours >= GRACE_H:
-                raise SystemExit(f"sync failing for {hours:.1f} h: {err!r}")
-            print(f"sync failed ({err!r}); retrying next run - failing for {hours:.1f} h, alert after {GRACE_H:g} h")
+        full, dry = "--full" in sys.argv, "--dry-run" in sys.argv
+        only = sys.argv[sys.argv.index("--person") + 1] if "--person" in sys.argv else None
+        people = [p for p in all_people() if only in (None, p["key"])]
+        if not people:
+            raise SystemExit(f"no person {only!r} (keys: {', '.join(p['key'] for p in all_people())})")
+        TEAM_EMPS[:] = [p["emp"] for p in people if not p["own"]]
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        lock = open(STATE_DIR / "lock", "w")
+        fcntl.flock(lock, fcntl.LOCK_EX)         # the nightly and hourly runs never write at the same time
+        failures = []
+        for p in people:
+            failing = p["state"] / ("failing-since-full" if full else "failing-since")
+            try:
+                cmd_sync(full=full, dry=dry, person=p)
+                failing.unlink(missing_ok=True)
+            except SystemExit as e:
+                if "log in again" in str(e) or "no session" in str(e):
+                    raise
+                err = e
+            except Exception as e:
+                err = e
+            else:
+                err = None
+            if err is not None:
+                if dry:
+                    failures.append(f"{p['key']}: {err!r}")
+                    continue
+                p["state"].mkdir(parents=True, exist_ok=True)
+                since = float(failing.read_text()) if failing.exists() else time.time()
+                if not failing.exists():
+                    failing.write_text(str(since))
+                hours = (time.time() - since) / 3600
+                if hours >= GRACE_H:
+                    failures.append(f"{p['key']}: failing for {hours:.1f} h: {err!r}")
+                else:
+                    print(f"{p['key']}: sync failed ({err!r}); retrying next run - failing for {hours:.1f} h, alert after {GRACE_H:g} h")
+        if failures:
+            raise SystemExit("sync failing - " + "; ".join(failures))
+    elif cmd == "people":     # the team list, to pick colleagues for the config (name, short name, id)
+        for e in sorted(api("GET", PATHS["employees"]).get("result", []), key=lambda e: (e.get("personalData") or {}).get("displayName") or ""):
+            pd = e.get("personalData") or {}
+            print(f"  {nice_name(pd.get('displayName') or ''):<34} {pd.get('abbreviation') or '':<6} {e.get('id')}")
+        print("configured:", ", ".join(f"{p['key']} = {p['name']}" for p in all_people()))
     elif cmd == "types":      # skyroster types YYYY-MM-DD [YYYY-MM-DD]
         cmd_types(*sys.argv[2:4])
     elif cmd == "get":   # development: skyroster.py get /path ['{"json": "body"}' -> POST; "@me" = my employee id]
