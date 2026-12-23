@@ -713,7 +713,7 @@ class GoogleCal:
             if e.code in (400, 401):
                 raise SystemExit(f"Google sign-in rejected (HTTP {e.code}) - log in again: sudo skyroster google-login")
             raise
-        self.p, self.idfile = person, person["state"] / "google-calendar.json"
+        self.p, self.idfile, self.ids = person, person["state"] / "google-calendar.json", {}
         self.cal = json.loads(self.idfile.read_text())["id"] if self.idfile.exists() else None
 
     def req(self, method, path, body=None, ok=()):
@@ -738,11 +738,6 @@ class GoogleCal:
     def ev_path(self, eid=""):
         return f"/calendars/{urllib.parse.quote(self.cal, safe='')}/events" + (f"/{eid}" if eid else "")
 
-    @staticmethod
-    def gid(uid):
-        """Google event ids allow only 0-9 a-v: a hash of our uid (iCalUID keeps the uid itself)."""
-        return hashlib.sha1(uid.encode()).hexdigest()
-
     def ensure_calendar(self):
         if self.cal:
             st, _ = self.req("GET", f"/calendars/{urllib.parse.quote(self.cal, safe='')}", ok=(404,))
@@ -758,11 +753,16 @@ class GoogleCal:
         print(f"created Google calendar {name!r}")
 
     def our_hrefs(self):
-        out, q = set(), {"maxResults": "2500", "showDeleted": "false", "fields": "items(iCalUID),nextPageToken",
+        # our uid is the iCalUID; Google picks the event id (an insert may carry one or the other,
+        # never both) - remembered here for updates and deletes
+        out, q = set(), {"maxResults": "2500", "showDeleted": "false", "fields": "items(id,iCalUID),nextPageToken",
                          "privateExtendedProperty": "source=kraken-skyroster"}
         while True:
             _, page = self.req("GET", self.ev_path() + "?" + urllib.parse.urlencode(q))
-            out |= {i["iCalUID"] for i in page.get("items", []) if i.get("iCalUID")}
+            for i in page.get("items", []):
+                if i.get("iCalUID"):
+                    self.ids[i["iCalUID"]] = i["id"]
+                    out.add(i["iCalUID"])
             if not page.get("nextPageToken"):
                 return out
             q["pageToken"] = page["nextPageToken"]
@@ -777,7 +777,7 @@ class GoogleCal:
             t = lambda s: f"{dash(s[:8])}T{s[9:11]}:{s[11:13]}:{s[13:15]}"
             when = {"start": {"dateTime": t(e["start"]), "timeZone": LOCAL_TZ},
                     "end": {"dateTime": t(e["end"]), "timeZone": LOCAL_TZ}}
-        return {"id": GoogleCal.gid(uid), "iCalUID": uid, "summary": e["summary"], **when,
+        return {"iCalUID": uid, "summary": e["summary"], **when,
                 "description": e.get("desc") or "", "location": e.get("loc") or "",
                 **({"colorId": GCOLOR[e["color"]]} if e.get("color") in GCOLOR else {}), "transparency": "transparent" if e["transp"] == "TRANSPARENT" else "opaque",
                 "status": "tentative" if e.get("status") == "TENTATIVE" else "confirmed",
@@ -786,15 +786,28 @@ class GoogleCal:
 
     def put_event(self, uid, e):
         b = self.body(uid, e)
-        st, _ = self.req("PUT", self.ev_path(b["id"]), b, ok=(404,))
-        if st == 404:                                      # new: insert (a deleted one with this id answers 409)
-            st, _ = self.req("POST", self.ev_path(), b, ok=(409,))
-            if st == 409:
-                self.req("PUT", self.ev_path(b["id"]), b)
+        eid = self.ids.get(uid)
+        if eid:
+            st, _ = self.req("PUT", self.ev_path(eid), b, ok=(404, 410))
+            if st not in (404, 410):
+                time.sleep(0.1)
+                return
+        st, r = self.req("POST", self.ev_path(), b, ok=(409,))
+        if st == 409:                                      # a deleted copy still holds this iCalUID: revive it
+            q = urllib.parse.urlencode({"iCalUID": uid, "showDeleted": "true", "fields": "items(id)"})
+            _, page = self.req("GET", self.ev_path() + "?" + q)
+            eid = page["items"][0]["id"]
+            self.req("PUT", self.ev_path(eid), b)
+        else:
+            eid = r["id"]
+        self.ids[uid] = eid
         time.sleep(0.1)                                    # gentle on the first full backfill
 
     def delete(self, uid):
-        self.req("DELETE", self.ev_path(self.gid(uid)), ok=(404, 410))
+        eid = self.ids.get(uid)
+        if eid:
+            self.req("DELETE", self.ev_path(eid), ok=(404, 410))
+            self.ids.pop(uid, None)
 
 
 # ---------------------------------------------------------------- sync + change alerts
