@@ -889,8 +889,9 @@ def prev_day(d8):
     return time.strftime("%Y%m%d", time.localtime(time.mktime(time.strptime(d8 + " 12", "%Y%m%d %H")) - 86400))
 
 
-def projection_events(last_real):
-    p = CFG.get("projection") or {}
+def projection_events(last_real, proj=None):
+    """proj = a person's projection ({"days": {...}}); default: mine (CFG "projection")."""
+    p = (CFG.get("projection") if proj is None else proj) or {}
     ev = {}
     for d, code in sorted((p.get("days") or {}).items()):
         if d <= last_real:
@@ -908,10 +909,10 @@ def projection_events(last_real):
     return ev
 
 
-def sync_projection(dav, present, events, state=STATE_DIR):
+def sync_projection(dav, present, events, state=STATE_DIR, proj=None):
     days = [day_uid_date(u) for u in events if u.startswith("skyroster-day-")]     # the roster day, not the start
     last_real = max(days) if days else "00000000"
-    want = projection_events(last_real)
+    want = projection_events(last_real, proj)
     pf = state / "projection.json"
     old = json.loads(pf.read_text()) if pf.exists() else {}
     wrote = [u for u, e in want.items() if old.get(u) != e or u not in present]
@@ -940,14 +941,17 @@ def day_uid_date(uid):
 #   "people": {"<key>": {"name": "...", "employee": "<employee id>", "sink": "google", "enabled": true,
 #                        "calendar": "<calendar name>"}}
 # Names and ids live only in the private config; the repo just sees the loop. Colleagues get no
-# alerts and no projection (that rotation is mine), and their state in <state>/people/<key>/.
+# alerts, and their state in <state>/people/<key>/. Projection: each person's own (team) rotation
+# from the yearly draft, under "projection" in their entry (mine: CFG "projection").
 
 def all_people(include_disabled=False):
-    out = [dict(key="me", name="me", emp=None, own=True, notify=True, sink="nextcloud", state=STATE_DIR)]
+    out = [dict(key="me", name="me", emp=None, own=True, notify=True, sink="nextcloud", state=STATE_DIR,
+                projection=CFG.get("projection"))]
     for k, c in (CFG.get("people") or {}).items():
         if include_disabled or c.get("enabled", True):
             out.append(dict(key=k, name=c.get("name", k), emp=c["employee"], own=False, notify=False,
-                            sink=c.get("sink", "google"), calendar=c.get("calendar"), state=STATE_DIR / "people" / k))
+                            sink=c.get("sink", "google"), calendar=c.get("calendar"), state=STATE_DIR / "people" / k,
+                            projection=c.get("projection")))   # their own team's rotation, if given
     return out
 
 
@@ -1030,8 +1034,8 @@ def cmd_sync(full=False, dry=False, person=None):
             past["added" if not e_old else "removed" if not e_new else "changed"] += 1
             past["months"].add(time.strftime("%b", time.strptime(d, "%Y%m%d")) + (f" {d[:4]}" if d[:4] != today8[:4] else ""))
     print(f"synced {p['name']} {start}..{end}: {len(new)} events ({len(changed)} written, {len(gone)} deleted)")
-    if p["own"]:
-        sync_projection(dav, present, keep, state)
+    if p.get("projection"):                # each person's own rotation (their team), same rules: grey, tentative
+        sync_projection(dav, present, keep, state, p["projection"])
     if old is None or not p["notify"]:
         return
     if future:
