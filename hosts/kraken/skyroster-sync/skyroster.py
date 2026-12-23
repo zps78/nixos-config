@@ -547,13 +547,15 @@ def request_events(r, nums):
     transp = "OPAQUE" if r.get("_kind") == "duty" else "TRANSPARENT"   # duties = busy (work), leave = free
     if r.get("isTimeBased"):
         return [(uid, dict(summary=name + pend, start=hms(s), end=hms(e), allday=False, desc=desc, transp=transp, **dcol, **st))]
-    if any((r["requestId"], dd) in nums for dd in days_of(r)):   # numbered: one event per day (F01, F02, ...)
+    # (per-day numbering only if CFG "numbered_leave" asks for it - unset since 2026-12-23: we don't count
+    # days ourselves; a count SkyRoster itself provides would belong in the description)
+    if any((r["requestId"], dd) in nums for dd in days_of(r)):   # numbered: one event per day, the count in the description
         out = []
         for dd in days_of(r):
             nxt = time.strftime("%Y%m%d", time.localtime(time.mktime(time.strptime(dd + " 12", "%Y-%m-%d %H")) + 86400))
             out.append((f"{uid}-{dd.replace('-', '')}",
-                        dict(summary=nums.get((r["requestId"], dd), name) + pend, start=dd.replace("-", ""), end=nxt,
-                             allday=True, desc=desc, transp=transp, **st)))
+                        dict(summary=name + pend, start=dd.replace("-", ""), end=nxt, allday=True,
+                             desc=" · ".join(x for x in (nums.get((r["requestId"], dd), ""), desc) if x), transp=transp, **st)))
         return out
     last = time.strptime(e[:10], "%Y-%m-%d")           # whole days: all-day event, DTEND is exclusive
     endx = time.strftime("%Y%m%d", time.localtime(time.mktime(last) + 36 * 3600))
@@ -570,14 +572,17 @@ def collect(emp, start, end, own=True):
     req_from = oldest request date the lists return (they only hold recent requests, so
     older leave events are never deleted for being absent)."""
     global X
-    X = Extras(emp=emp, team=None if own else (start, end))
+    # everyone (me too) from the team-wide lists when they are configured - one source for all;
+    # my personal lists are the fallback (and cmd_types still uses them)
+    team = "team_work" in PATHS
+    X = Extras(emp=emp, team=(start, end) if team or not own else None)
     ev, covered = {}, set()
     for a, b in months(start, end):
         days = roster_days(emp, a, b)
         if any(d.get("shift") for d in days):
             covered.add(a[:7].replace("-", ""))
         ev.update(shift_events(days))
-    reqs = requests_list() if own else team_requests(start, end, emp)
+    reqs = team_requests(start, end, emp) if "team_leave" in PATHS else requests_list() if own else []
     nums = numbering(reqs)
     cancelled, req_from = set(), None
     for r in reqs:
@@ -1128,7 +1133,10 @@ if __name__ == "__main__":
             people = [p for p in people if not p["own"]]
         if not people:
             raise SystemExit(f"no person {only!r} (keys: {', '.join(p['key'] for p in all_people(include_disabled=True))})")
-        TEAM_EMPS[:] = [p["emp"] for p in people if not p["own"]]
+        for p in people:                         # my employee id too: I am in the team lists like everyone
+            if not p["emp"]:
+                p["emp"] = api("GET", PATHS["me"])["result"]["userId"]
+        TEAM_EMPS[:] = [p["emp"] for p in people]
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         lock = open(STATE_DIR / "lock", "w")
         fcntl.flock(lock, fcntl.LOCK_EX)         # the nightly and hourly runs never write at the same time
