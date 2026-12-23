@@ -348,7 +348,10 @@ class Extras:
     def _get(self, key, pick):
         if self.team is not None:              # a colleague: team-wide lists, never my personal ones
             if key in TEAM_PATHS:
-                return team_list(key, self.team[0], self.team[1], self.emp)
+                a, b = self.team
+                if key == "duty_all":             # same request as the duty requests (team_requests): from 1 January
+                    a = a[:4] + "-01-01"
+                return team_list(key, a, b, self.emp)
             if key == "duty_all":
                 return []
         if key not in PATHS:
