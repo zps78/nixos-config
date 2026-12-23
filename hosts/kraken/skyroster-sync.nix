@@ -1,8 +1,8 @@
 # ../../hosts/kraken/skyroster-sync.nix
 #
 # Work roster (SkyRoster) -> Nextcloud calendar "SkyRoster" (URL .../calendars/zp/roster/;
-# display name; "NAV" is kept for the work Outlook calendar) (2026-12-17). Hourly for everyone (today-7..+60 days)
-# and nightly at 02:00 (1st of the month 3 months back ..+120 days, rolling; corrections to recent months):
+# display name; "NAV" is kept for the work Outlook calendar) (2026-12-17). At 03, 06, hourly 08-20 and 22 for everyone (today-7..+60 days)
+# and at midnight (1st of the month 3 months back ..+365 days, rolling; corrections + leave far ahead):
 # fetch my roster (shifts, days off, approved/pending leave and duties) and
 # mirror it into the calendar - one event per
 # roster day / request with a stable UID, so changes update in place and
@@ -45,8 +45,9 @@ let
   '';
   runs = {
     # grace = hours of failures before the unit fails (-> alert)
-    skyroster-sync      = { what = "hourly, everyone";       args = "";             when = "hourly";           timeout = "10min"; grace = "3"; };
-    skyroster-sync-full = { what = "nightly, 3 months back"; args = " --full";       when = "*-*-* 02:00:00";   timeout = "20min"; grace = "3"; };
+    # nobody edits rosters at night: 03, 06, hourly 08-20, 22 (16 runs) + the thorough run at midnight
+    skyroster-sync      = { what = "daytime, everyone";             args = "";       when = "*-*-* 03,06,08..20,22:00:00"; timeout = "10min"; grace = "3"; };
+    skyroster-sync-full = { what = "midnight, 3 months back..+1 y"; args = " --full"; when = "*-*-* 00:00:00";             timeout = "20min"; grace = "3"; };
   };
   login = pkgs.writeShellScriptBin "skyroster-login" ''
     exec env ${env} ${pkgs.python3}/bin/python3 -I ${script} login
@@ -58,8 +59,8 @@ in
 
   environment.systemPackages = [ cli login ];
 
-  # hourly (everyone): today-7 .. +60 days, alerts (mine only) on changes from today on
-  # nightly 02:00 (--full): 1st of the month 3 months back .. +120 days (rolling) - corrected past days
+  # daytime runs (everyone): today-7 .. +60 days, alerts (mine only) on changes from today on
+  # midnight (--full): 1st of the month 3 months back .. +365 days (rolling) - corrected past days, leave far ahead
   # as one quiet summary ("Past roster updated"), far-future changes as a silent alert.
   # Each run only touches its own window; a lock keeps them from overlapping.
   systemd.services = lib.mapAttrs (name: v: {

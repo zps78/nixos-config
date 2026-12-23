@@ -6,7 +6,7 @@
   skyroster.py status  show how long the stored session lasts (no secrets)
   skyroster.py sync [--full] [--dry-run]
                        mirror the roster into the Nextcloud calendar: hourly window
-                       (today-7..+60, ntfy on changes) or --full (from 3 months back
+                       (today-7..+60, ntfy on changes) or --full (from 3 months back to +1 year
                        to +120: silent alert for future changes, quiet summary for past)
   skyroster.py sync ... --person KEY   only that person (me or a colleague key); --colleagues: all
                        but me; --dry-run lists
@@ -189,7 +189,7 @@ def full_from(now):
     t = time.localtime(now)
     y, m = divmod(t.tm_year * 12 + t.tm_mon - 1 - FULL_PAST_MONTHS, 12)
     return f"{y:04d}-{m + 1:02d}-01"
-FULL_FUTURE = int(os.environ.get("SKYROSTER_FULL_FUTURE_DAYS", "120"))
+FULL_FUTURE = int(os.environ.get("SKYROSTER_FULL_FUTURE_DAYS", "365"))   # a year: leave requested far ahead
 OFF_DAYS = os.environ.get("SKYROSTER_OFF_DAYS", "1") == "1"   # DC/DS as all-day "free" events
 
 # Shift codes: CFG["shift_codes"] overrides > the system's own codes (shift types list,
@@ -1032,6 +1032,18 @@ def sync_projection(dav, present, events, state=STATE_DIR, proj=None, fmt=None):
     days = [day_uid_date(u) for u in events if u.startswith("skyroster-day-")]     # the roster day, not the start
     last_real = max(days) if days else "00000000"
     want = projection_events(last_real, proj)
+    # the projection steps aside where there is an all-day leave/duty event (LF, DA, training...):
+    # the request is real, the projected shift that day is not
+    off = set()
+    for u, e in events.items():
+        if u.startswith("skyroster-req-") and e.get("allday"):
+            d, last = e["start"][:8], (e.get("end") or "")[:8]
+            while True:
+                off.add(d)
+                d = time.strftime("%Y%m%d", time.localtime(time.mktime(time.strptime(d + " 12", "%Y%m%d %H")) + 86400))
+                if not last or d >= last:       # all-day DTEND is exclusive
+                    break
+    want = {u: e for u, e in want.items() if u[len("skyroster-proj-"):] not in off}
     pf = state / "projection.json"
     old = json.loads(pf.read_text()) if pf.exists() else {}
     stale = old.pop("_fmt", None) != fmt              # writer format changed: rewrite all once
