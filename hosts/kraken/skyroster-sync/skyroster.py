@@ -417,7 +417,7 @@ def shift_events(days):
             if OFF_DAYS:
                 tt = trade_tags(sh["date"])    # a day off you got through a trade says so - in the trade colour
                 ev[uid] = dict(summary=code, start=ymd(sh["date"]), end=None, allday=True,
-                               desc=" · ".join([X.type_names.get((sh.get("shiftTypeId") or "").upper(), "")] + tt).strip(" ·"),
+                               desc=" · ".join(tt),      # only a trade note: the code says the rest
                                transp="TRANSPARENT",
                                **({"color": COLORS["troca"]} if tt else {}))
             continue
@@ -496,7 +496,7 @@ def request_events(r, nums):
     if r["typeName"] in CFG.get("hidden_types", []) or num.strip() in CFG.get("hidden_types", []):
         return [(uid, None)]                               # bookkeeping entries, not days (config)
     split = X.duty.get(r["requestId"].upper())
-    desc = r["typeName"] + (" · " + pay(*split) if split and any(split) else "")
+    desc = pay(*split) if split and any(split) else ""     # like shifts: only what the title doesn't say
     # duties (training, exams, ...) are work, not days off: work colours, same precedence as shifts
     dcol = {"color": work_color([split] if split else [], s[:10] in X.holidays)} if r.get("_kind") == "duty" else {}
     transp = "OPAQUE" if r.get("_kind") == "duty" else "TRANSPARENT"   # duties = busy (work), leave = free
@@ -892,7 +892,7 @@ def projection_events(last_real):
                            transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"),
                            color=PROJ_COLOR, status="TENTATIVE")
         elif code not in PROJ_OFF or OFF_DAYS:
-            ev[uid] = dict(summary=code, start=d, end=None, allday=True, desc=PROJ_OFF.get(code, ""),
+            ev[uid] = dict(summary=code, start=d, end=None, allday=True, desc="",
                            transp="TRANSPARENT", color=PROJ_COLOR, status="TENTATIVE")
     return ev
 
