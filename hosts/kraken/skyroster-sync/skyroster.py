@@ -1014,6 +1014,7 @@ def my_id():
 # ---------------------------------------------------------------- people
 # Me (Nextcloud, alerts, my leave/duty lists, my projection) plus the colleagues in the private
 # config, each to their own calendar with the SAME rules (everything above):
+#   "me": {"employee": "<my employee id>"} (else asked once and kept in the state dir),
 #   "people": {"<key>": {"name": "...", "employee": "<employee id>", "sink": "google", "enabled": true,
 #                        "calendar": "<calendar name>"}}
 # Names and ids live only in the private config; the repo just sees the loop. Colleagues get no
@@ -1021,7 +1022,7 @@ def my_id():
 # from the yearly draft, under "projection" in their entry (mine: CFG "projection").
 
 def all_people(include_disabled=False):
-    out = [dict(key="me", name="me", emp=None, own=True, notify=True, sink="nextcloud", state=STATE_DIR,
+    out = [dict(key="me", name="me", emp=(CFG.get("me") or {}).get("employee"), own=True, notify=True, sink="nextcloud", state=STATE_DIR,
                 projection=CFG.get("projection"))]
     for k, c in (CFG.get("people") or {}).items():
         if include_disabled or c.get("enabled", True):
@@ -1192,7 +1193,8 @@ if __name__ == "__main__":
         for e in sorted(api("GET", PATHS["employees"]).get("result", []), key=lambda e: (e.get("personalData") or {}).get("displayName") or ""):
             pd = e.get("personalData") or {}
             print(f"  {nice_name(pd.get('displayName') or ''):<34} {pd.get('abbreviation') or '':<6} {e.get('id')}")
-        print("configured:", ", ".join(f"{p['key']} = {p['name']}" for p in all_people()))
+        on = all_people()
+        print(f"syncing: {', '.join(f'{p["key"]} = {p["name"]}' for p in on)}; in the config but off: {len(all_people(True)) - len(on)}")
     elif cmd == "types":      # skyroster types YYYY-MM-DD [YYYY-MM-DD]
         cmd_types(*sys.argv[2:4])
     elif cmd == "get":   # development: skyroster.py get /path ['{"json": "body"}' -> POST; "@me" = my employee id]
