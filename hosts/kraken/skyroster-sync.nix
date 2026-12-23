@@ -1,7 +1,7 @@
 # ../../hosts/kraken/skyroster-sync.nix
 #
 # Work roster (SkyRoster) -> Nextcloud calendar "SkyRoster" (URL .../calendars/zp/roster/;
-# display name; "NAV" is kept for the work Outlook calendar) (2026-12-17). Hourly (today-7..+60 days)
+# display name; "NAV" is kept for the work Outlook calendar) (2026-12-17). Every 3 h (today-7..+60 days)
 # and nightly at 02:00 (1st of the month 3 months back ..+120 days, rolling; corrections to recent months):
 # fetch my roster (shifts, days off, approved/pending leave and duties) and
 # mirror it into the calendar - one event per
@@ -26,7 +26,7 @@
 # The login asks for a long-lived (offline) session, renewed by every run; if
 # it's ever rejected the unit fails at once -> myServices.alerts sends
 # "skyroster-sync failed" with "... log in again: sudo skyroster-login". Other
-# errors get a 3 h grace (failing-since in the state dir) before they alert;
+# errors get a 5 h grace (= the 3rd failed 3-hourly run alerts) (failing-since in the state dir) before they alert;
 # an empty roster is an error, never "delete everything".
 #
 # The session lives in /var/lib/skyroster-sync/session.json (root 0600); the
@@ -44,7 +44,7 @@ let
     exec env ${env} ${pkgs.python3}/bin/python3 -I ${script} "$@"
   '';
   runs = {
-    skyroster-sync      = { what = "hourly";          args = "";       when = "hourly";              timeout = "5min"; };
+    skyroster-sync      = { what = "every 3 h";       args = "";       when = "*-*-* 00/3:00:00";    timeout = "10min"; };
     skyroster-sync-full = { what = "nightly, 3 months back"; args = " --full"; when = "*-*-* 02:00:00"; timeout = "20min"; };
   };
   login = pkgs.writeShellScriptBin "skyroster-login" ''
@@ -57,7 +57,7 @@ in
 
   environment.systemPackages = [ cli login ];
 
-  # hourly: today-7 .. +60 days, alerts on changes from today on
+  # every 3 h (00, 03, 06 ...): today-7 .. +60 days, alerts on changes from today on
   # nightly 02:00 (--full): 1st of the month 3 months back .. +120 days (rolling) - corrected past days
   # as one quiet summary ("Past roster updated"), far-future changes as a silent alert.
   # Each run only touches its own window; a lock keeps them from overlapping.
@@ -71,6 +71,7 @@ in
       NEXTCLOUD_URL = "https://${config.myServices.nextcloud.hostName}";
       NEXTCLOUD_USER = "zp";
       NTFY_SERVER = lib.optionalString config.myServices.alerts.enable config.myServices.alerts.server;
+      SKYROSTER_GRACE_HOURS = "5";        # runs are 3 h apart: alert on the 3rd failure in a row
     };
     serviceConfig = {
       Type = "oneshot";
