@@ -213,15 +213,15 @@ def team_requests(start, end, emp):
     static list). Same window as the rest (no own day counting any more)."""
     if "request_types" not in PATHS:
         return []
-    # {type id: [name "742 - Férias Operacionais", SkyRoster's code "LF"]}
-    fetch = lambda: {str(t["id"]).upper(): [t.get("name") or t.get("rosterCode") or "?", t.get("rosterCode") or ""]
+    # {type id: [name "742 - Férias Operacionais", SkyRoster's code "LF", its colour "#92D050"]}
+    fetch = lambda: {str(t["id"]).upper(): [t.get("name") or t.get("rosterCode") or "?", t.get("rosterCode") or "", t.get("color") or ""]
                      for r in [api("GET", PATHS["request_types"])] for k in ("leaveTypes", "dutyTypes") for t in (r.get(k) or [])}
     try:
-        names = static("request_types_v2", fetch)
+        names = static("request_types_v3", fetch)
         lists = [(kind, team_list(key, start, end, emp)) for kind, key in (("leave", "leave"), ("duty", "duty_all")) if key in TEAM_PATHS]
         if any(str(x.get("requestTypeId") or "").upper() not in names for _, xs in lists for x in xs):
-            static_drop("request_types_v2")        # a type we don't know yet: fetch the list again
-            names = static("request_types_v2", fetch)
+            static_drop("request_types_v3")        # a type we don't know yet: fetch the list again
+            names = static("request_types_v3", fetch)
     except Exception as e:
         print(f"note: request types unavailable ({e!r}) - no leave/duty")
         return []
@@ -233,9 +233,9 @@ def team_requests(start, end, emp):
             if not s or not e:
                 continue
             fix = lambda t: t + ":00" if len(t) == 16 else t          # "2026-11-19T00:00" -> seconds too
+            t = (names.get(str(x.get("requestTypeId") or "").upper()) or ["?"]) + ["", ""]
             out.append({"requestId": str(x["id"]), "startDateTime": fix(s), "endDateTime": fix(e),
-                        "typeName": names.get(str(x.get("requestTypeId") or "").upper(), ["?"])[0],
-                        "rosterCode": names.get(str(x.get("requestTypeId") or "").upper(), ["", ""])[1],
+                        "typeName": t[0], "rosterCode": t[1], "color": t[2],
                         "status": x.get("requestStatus"), "isTimeBased": bool(p.get("timeBased")), "_kind": kind})
     return out
 
@@ -327,6 +327,7 @@ class Extras:
         team-wide lists for that window (filtered to emp); no personal duty list."""
         self.codes, self.work, self.ext, self.duty, self.holidays = {}, {}, {}, {}, set()
         self.off_types, self.work_by_date, self.type_names, self.trades = set(), {}, {}, {}
+        self.type_colors, self.night_types = {}, set()
         self.emp, self.team = emp, team
         if not load:
             return
@@ -346,6 +347,10 @@ class Extras:
                 self.type_names[t["id"].upper()] = t["name"]
             if t.get("shiftOff") or t.get("offShiftType"):
                 self.off_types.add(t["id"].upper())
+            if t.get("backgroundColor"):
+                self.type_colors[t["id"].upper()] = t["backgroundColor"]
+            if t.get("night"):
+                self.night_types.add(t["id"].upper())
         for w in self._get("work", lambda r: r.get("result", [])):
             if (w.get("requestStatus") or w.get("status")) != "APPROVED":
                 continue
@@ -440,25 +445,95 @@ def pay(bwh, ot):
     return " + ".join(f"{k} {h:g}h" for k, h in (("BHT", bwh), ("TS", ot)) if h)
 
 
-# Event colours (CSS3 names - what DAVx5/Android and Nextcloud understand), first match wins:
-# any TS (overtime, also partly BHT or an A/P paid as TS) = red > BHT only = orange > observed
-# holiday = yellow > Troca = green > any other work = blue. Days off got through a trade are green
-# too; other days off and leave keep the calendar's colour.
-# CFG["colors"] overrides any of these.
-COLORS = {"TS": "red", "BHT": "orange", "holiday": "yellow", "troca": "green", "work": "blue", **CFG.get("colors", {})}
+# Event colours = SkyRoster's own (its team calendar): each shift, day off, leave and duty in its
+# type's colour from the type lists (a type SkyRoster recolours follows by itself), except shifts
+# worked through a work request, which SkyRoster paints by who pays them: any TS (overtime, also
+# partly BHT or an A/P paid as TS) = yellow > BHT only = red. Trades keep the shift's colour (the
+# description says Troca), duties keep their type's colour (the description says TS/BHT).
+# Events carry the hex as SkyRoster has it plus a class (cls); each calendar converts: Nextcloud
+# to the nearest CSS3 name, Google by class or its nearest palette colour (GoogleCal.color).
+# CFG["colors"] overrides TS / BHT / projection; CFG["css_colors"] ({"#hex": "name"}) a Nextcloud match.
+COLORS = {"TS": "yellow", "BHT": "red", "projection": "gray", **CFG.get("colors", {})}
 
 
-def work_color(splits, holiday=False, swapped=False):
-    """splits: [(bwh, ot), ...] for the shift (substitution, A/P)."""
+def work_color(splits):
+    """(colour, class) for who pays a shift - splits: [(bwh, ot), ...]; None = its type's colour."""
     if any(ot for _, ot in splits):
-        return COLORS["TS"]
+        return COLORS["TS"], "ts"
     if any(b for b, _ in splits):
-        return COLORS["BHT"]
-    if holiday:
-        return COLORS["holiday"]
-    if swapped:
-        return COLORS["troca"]
-    return COLORS["work"]
+        return COLORS["BHT"], "bht"
+    return None
+
+
+def type_color(sh, cls):
+    """(colour, class) of a roster day's shift type; night shifts get their own class (Google)."""
+    tid = (sh.get("shiftTypeId") or "").upper()
+    return X.type_colors.get(tid), ("night" if cls == "shift" and tid in X.night_types else cls)
+
+
+# CSS3 colour names (what DAVx5/Android and Nextcloud understand in COLOR) for the nearest match
+CSS3 = dict(x.split(":") for x in """aliceblue:f0f8ff antiquewhite:faebd7 aqua:00ffff aquamarine:7fffd4 azure:f0ffff
+beige:f5f5dc bisque:ffe4c4 black:000000 blanchedalmond:ffebcd blue:0000ff blueviolet:8a2be2 brown:a52a2a burlywood:deb887
+cadetblue:5f9ea0 chartreuse:7fff00 chocolate:d2691e coral:ff7f50 cornflowerblue:6495ed cornsilk:fff8dc crimson:dc143c
+darkblue:00008b darkcyan:008b8b darkgoldenrod:b8860b darkgray:a9a9a9 darkgreen:006400 darkkhaki:bdb76b darkmagenta:8b008b
+darkolivegreen:556b2f darkorange:ff8c00 darkorchid:9932cc darkred:8b0000 darksalmon:e9967a darkseagreen:8fbc8f
+darkslateblue:483d8b darkslategray:2f4f4f darkturquoise:00ced1 darkviolet:9400d3 deeppink:ff1493 deepskyblue:00bfff
+dimgray:696969 dodgerblue:1e90ff firebrick:b22222 floralwhite:fffaf0 forestgreen:228b22 fuchsia:ff00ff gainsboro:dcdcdc
+ghostwhite:f8f8ff gold:ffd700 goldenrod:daa520 gray:808080 green:008000 greenyellow:adff2f honeydew:f0fff0 hotpink:ff69b4
+indianred:cd5c5c indigo:4b0082 ivory:fffff0 khaki:f0e68c lavender:e6e6fa lavenderblush:fff0f5 lawngreen:7cfc00
+lemonchiffon:fffacd lightblue:add8e6 lightcoral:f08080 lightcyan:e0ffff lightgoldenrodyellow:fafad2 lightgray:d3d3d3
+lightgreen:90ee90 lightpink:ffb6c1 lightsalmon:ffa07a lightseagreen:20b2aa lightskyblue:87cefa lightslategray:778899
+lightsteelblue:b0c4de lightyellow:ffffe0 lime:00ff00 limegreen:32cd32 linen:faf0e6 maroon:800000 mediumaquamarine:66cdaa
+mediumblue:0000cd mediumorchid:ba55d3 mediumpurple:9370db mediumseagreen:3cb371 mediumslateblue:7b68ee
+mediumspringgreen:00fa9a mediumturquoise:48d1cc mediumvioletred:c71585 midnightblue:191970 mintcream:f5fffa
+mistyrose:ffe4e1 moccasin:ffe4b5 navajowhite:ffdead navy:000080 oldlace:fdf5e6 olive:808000 olivedrab:6b8e23 orange:ffa500
+orangered:ff4500 orchid:da70d6 palegoldenrod:eee8aa palegreen:98fb98 paleturquoise:afeeee palevioletred:db7093
+papayawhip:ffefd5 peachpuff:ffdab9 peru:cd853f pink:ffc0cb plum:dda0dd powderblue:b0e0e6 purple:800080 red:ff0000
+rosybrown:bc8f8f royalblue:4169e1 saddlebrown:8b4513 salmon:fa8072 sandybrown:f4a460 seagreen:2e8b57 seashell:fff5ee
+sienna:a0522d silver:c0c0c0 skyblue:87ceeb slateblue:6a5acd slategray:708090 snow:fffafa springgreen:00ff7f
+steelblue:4682b4 tan:d2b48c teal:008080 thistle:d8bfd8 tomato:ff6347 turquoise:40e0d0 violet:ee82ee wheat:f5deb3
+white:ffffff whitesmoke:f5f5f5 yellow:ffff00 yellowgreen:9acd32""".split())
+
+
+def _rgb(c):
+    c = (c or "").strip().lstrip("#").lower()
+    if c in CSS3:
+        c = CSS3[c]
+    if len(c) == 3:
+        c = "".join(ch * 2 for ch in c)
+    try:
+        return tuple(int(c[k:k + 2], 16) / 255 for k in (0, 2, 4)) if len(c) == 6 else None
+    except ValueError:
+        return None
+
+
+def _lab(rgb):
+    lin = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in rgb]
+    x, y, z = (sum(m * v for m, v in zip(row, lin)) / n for row, n in
+               (((0.4124, 0.3576, 0.1805), 0.95047), ((0.2126, 0.7152, 0.0722), 1.0), ((0.0193, 0.1192, 0.9505), 1.08883)))
+    f = lambda t: t ** (1 / 3) if t > 0.008856 else 7.787 * t + 16 / 116
+    return 116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))
+
+
+def nearest(c, palette):
+    """The palette key ({key: hex}) closest to colour c as the eye sees it (CIELAB); None if c isn't a colour."""
+    rgb = _rgb(c)
+    if rgb is None:
+        return None
+    a = _lab(rgb)
+    return min(palette, key=lambda k: sum((p - q) ** 2 for p, q in zip(a, _lab(_rgb(palette[k])))))
+
+
+# Ties broken by eye: SkyRoster's morning teal is equally far from lightslategray, slategray and
+# cadetblue - cadetblue is the one that still reads as teal (the others as grey, like rest days);
+# the darker M08 08-14 would land on darkslategray like the nights - teal keeps it apart.
+CSS_FIX = {"#4e889b": "cadetblue", "#1a566a": "teal", **{k.lower(): v for k, v in CFG.get("css_colors", {}).items()}}
+
+
+def css_color(c):
+    """A CSS3 name as is; a hex colour -> the nearest CSS3 name (CSS_FIX first)."""
+    c = (c or "").strip().lower()
+    return c if c in CSS3 else CSS_FIX.get(c) or nearest(c, CSS3)
 
 
 def shift_code(sh):
@@ -500,6 +575,15 @@ def requests_list():
     return out
 
 
+# A traded day says so in its title, like the trade icon on SkyRoster's grid: "M06 🔁", "DC 🔁"
+# (the description says with whom and what for what). CFG "trade_mark" changes it, "" = none.
+TRADE_MARK = CFG.get("trade_mark", "🔁")
+
+
+def traded(code, swapped):
+    return f"{code} {TRADE_MARK}" if swapped and TRADE_MARK else code
+
+
 def shift_events(days):
     """{uid: event} for roster days; event = dict(summary, start, end, allday, desc, transp[, loc, geo])."""
     ev = {}
@@ -511,11 +595,11 @@ def shift_events(days):
         uid = f"skyroster-day-{d['epochDay']}"
         if sh.get("shiftOff"):
             if OFF_DAYS:
-                tt = trade_tags(sh["date"])    # a day off you got through a trade says so - in the trade colour
-                ev[uid] = dict(summary=code, start=ymd(sh["date"]), end=None, allday=True,
+                tt = trade_tags(sh["date"])    # a day off you got through a trade says so
+                color, cls = type_color(sh, "off")
+                ev[uid] = dict(summary=traded(code, tt or sh.get("swapped")), start=ymd(sh["date"]), end=None, allday=True,
                                desc=" · ".join(tt),      # only a trade note: the code says the rest
-                               transp="TRANSPARENT",
-                               **({"color": COLORS["troca"]} if tt else {}))
+                               transp="TRANSPARENT", color=color, cls=cls)
             continue
         tags, splits = [], []
         given = first_given_type(sh["date"]) if sh.get("swapped") else None
@@ -542,11 +626,11 @@ def shift_events(days):
         if ext and any(ext):
             tags.append("A/P " + pay(*ext))   # antecipação/prolongamento (shift extension)
             splits.append(ext)
-        color = work_color(splits, sh["date"][:10] in X.holidays, sh.get("swapped"))
-        ev[uid] = dict(summary=code, start=hms(sh["startTime"]), end=hms(sh["endTime"]), allday=False,
+        color, cls = work_color(splits) or type_color(sh, "shift")
+        ev[uid] = dict(summary=traded(code, sh.get("swapped")), start=hms(sh["startTime"]), end=hms(sh["endTime"]), allday=False,
                        desc=" · ".join(tags),          # only what the title/time don't say: TS/BHT, troca, A/P
                        transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"),   # workplace: working shifts only
-                       color=color)
+                       color=color, cls=cls)
     return ev
 
 
@@ -594,8 +678,8 @@ def request_events(r, nums):
         return [(uid, None)]                               # bookkeeping entries, not days (config)
     split = X.duty.get(r["requestId"].upper())
     desc = pay(*split) if split and any(split) else ""     # like shifts: only what the title doesn't say
-    # duties (training, exams, ...) are work, not days off: work colours, same precedence as shifts
-    dcol = {"color": work_color([split] if split else [], s[:10] in X.holidays)} if r.get("_kind") == "duty" else {}
+    # its type's colour, as SkyRoster's grid shows it (duties too, whoever pays them)
+    dcol = {"color": r.get("color") or None, "cls": "duty" if r.get("_kind") == "duty" else "leave"}
     transp = "OPAQUE" if r.get("_kind") == "duty" else "TRANSPARENT"   # duties = busy (work), leave = free
     if r.get("isTimeBased"):
         return [(uid, dict(summary=name + pend, start=hms(s), end=hms(e), allday=False, desc=desc, transp=transp, **dcol, **st))]
@@ -607,7 +691,7 @@ def request_events(r, nums):
             nxt = time.strftime("%Y%m%d", time.localtime(time.mktime(time.strptime(dd + " 12", "%Y-%m-%d %H")) + 86400))
             out.append((f"{uid}-{dd.replace('-', '')}",
                         dict(summary=name + pend, start=dd.replace("-", ""), end=nxt, allday=True,
-                             desc=" · ".join(x for x in (nums.get((r["requestId"], dd), ""), desc) if x), transp=transp, **st)))
+                             desc=" · ".join(x for x in (nums.get((r["requestId"], dd), ""), desc) if x), transp=transp, **dcol, **st)))
         return out
     last = time.strptime(e[:10], "%Y-%m-%d")           # whole days: all-day event, DTEND is exclusive
     endx = time.strftime("%Y%m%d", time.localtime(time.mktime(last) + 36 * 3600))
@@ -690,7 +774,7 @@ def to_ics(uid, e):
              "BEGIN:VEVENT", f"UID:{uid}", "DTSTAMP:" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
              *when, f"SUMMARY:{ics_escape(e['summary'])}", *([f"DESCRIPTION:{ics_escape(e['desc'])}"] if e.get("desc") else []),
              *([f"LOCATION:{ics_escape(e['loc'])}"] if e.get("loc") else []),
-             *([f"COLOR:{e['color']}"] if e.get("color") else []),
+             *([f"COLOR:{css_color(e['color'])}"] if css_color(e.get("color")) else []),
              # coordinates for navigation, whatever the shown name: GEO (standard) and
              # Apple's structured location (Calendar/Maps on iOS/macOS); geo = [lat, lon]
              *([f"GEO:{e['geo'][0]};{e['geo'][1]}",
@@ -758,11 +842,16 @@ class CalDAV:
 
 GOOGLE_SCOPE = "https://www.googleapis.com/auth/calendar.app.created"
 GOOGLE_TOKEN = STATE_DIR / "google-token.json"
-# event colours (the rule names above, CSS) -> Google's palette ids
-GCOLOR = {"red": "11", "orange": "6", "yellow": "5", "green": "10", "blue": "9", "gray": "8"}   # Tomato, Tangerine, Banana, Basil, Blueberry, Graphite
+# Google has 11 event colours (ids "1".."11", hex as its UI shows them). SkyRoster's teal shifts
+# would all land on Graphite, so classes first: TS Banana, BHT Tomato, shifts Peacock, night shifts
+# Blueberry, projection Graphite; anything else (leave, duties, days off) its nearest colour, and
+# none (the calendar's own) when SkyRoster's is a grey (rest days).
+GPALETTE = {"1": "#7986cb", "2": "#33b679", "3": "#8e24aa", "4": "#e67c73", "5": "#f6bf26", "6": "#f4511e",
+            "7": "#039be5", "8": "#616161", "9": "#3f51b5", "10": "#0b8043", "11": "#d50000"}
+GCLASS = {"ts": "5", "bht": "11", "shift": "7", "night": "9", "proj": "8"}
 # Google shows event colours to the owner and to people who may "make changes to events"; with
 # "see all event details" only the calendar colour. Colleagues get edit access (2026-12-23), so no
-# title markers by default; CFG "google_markers" ({"red": "🔴", ...}) would add them again.
+# title markers by default; CFG "google_markers" ({"ts": "🟡", ...} by class) would add them again.
 GMARK = dict(CFG.get("google_markers", {}))
 GFMT = 4            # Google event format: bumping it rewrites every colleague event once (3 = markers, 4 = none)
 
@@ -885,13 +974,23 @@ class GoogleCal:
             t = lambda s: f"{dash(s[:8])}T{s[9:11]}:{s[11:13]}:{s[13:15]}"
             when = {"start": {"dateTime": t(e["start"]), "timeZone": LOCAL_TZ},
                     "end": {"dateTime": t(e["end"]), "timeZone": LOCAL_TZ}}
-        mark = GMARK.get(e.get("color") or "")
+        mark = GMARK.get(e.get("cls") or "")
+        col = self.color(e)
         return {"iCalUID": uid, "summary": f"{mark} {e['summary']}" if mark else e["summary"], **when,
                 "description": e.get("desc") or "", "location": e.get("loc") or "",
-                **({"colorId": GCOLOR[e["color"]]} if e.get("color") in GCOLOR else {}), "transparency": "transparent" if e["transp"] == "TRANSPARENT" else "opaque",
+                **({"colorId": col} if col else {}), "transparency": "transparent" if e["transp"] == "TRANSPARENT" else "opaque",
                 "status": "tentative" if e.get("status") == "TENTATIVE" else "confirmed",
                 "reminders": {"useDefault": False},              # never ping the calendar's owner for a colleague's shift
                 "extendedProperties": {"private": {"source": "kraken-skyroster"}}}
+
+    @staticmethod
+    def color(e):
+        if e.get("cls") in GCLASS:
+            return GCLASS[e["cls"]]
+        rgb = _rgb(e.get("color"))
+        if rgb is None or max(rgb) - min(rgb) < 0.15:          # no colour, or a grey: the calendar's own
+            return None
+        return nearest(e["color"], GPALETTE)
 
     def put_event(self, uid, e):
         b = self.body(uid, e)
@@ -1004,7 +1103,7 @@ def cmd_types(frm, to=None):
 
 PROJ_SHIFTS = {"T": ("T14", "140000", "220000"), "M": ("M08", "080000", "140000"), "N": ("N22", "220000", "080000")}
 PROJ_OFF = {"DC": "Descanso Complementar", "DS": "Descanso Semanal"}
-PROJ_COLOR = CFG.get("colors", {}).get("projection", "gray")
+PROJ_COLOR = COLORS["projection"]
 
 
 def prev_day(d8):
@@ -1024,10 +1123,10 @@ def projection_events(last_real, proj=None):
             # a night shift belongs to the day it ends: N on day D = D-1 22:00 -> D 08:00 (as in the real roster)
             ev[uid] = dict(summary=name, start=f"{d if b > a else prev_day(d)}T{a}", end=f"{d}T{b}", allday=False,
                            transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"),
-                           color=PROJ_COLOR, status="TENTATIVE")
+                           color=PROJ_COLOR, cls="proj", status="TENTATIVE")
         elif code not in PROJ_OFF or OFF_DAYS:
             ev[uid] = dict(summary=code, start=d, end=None, allday=True, desc="",
-                           transp="TRANSPARENT", color=PROJ_COLOR, status="TENTATIVE")
+                           transp="TRANSPARENT", color=PROJ_COLOR, cls="proj", status="TENTATIVE")
     return ev
 
 
