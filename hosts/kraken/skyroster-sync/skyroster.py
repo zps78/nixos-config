@@ -533,7 +533,8 @@ def shift_events(days):
         elif sh.get("replacing"):         # worked through my own work request: who pays it
             split = next((X.work[k] for k in ((sh.get("replacementRequestId") or "").upper(), (sh.get("id") or "").upper(),
                                               (sh["date"][:10], (sh.get("shiftTypeId") or "").upper())) if k in X.work), None)
-            tags.append(pay(*split) if split and any(split) else "substituição")
+            if split and any(split):
+                tags.append(pay(*split))      # no hours found: no tag - only what SkyRoster states
             splits.append(split or (0, 0))
         if sh.get("swapped"):
             tags += trade_tags(sh["date"]) or ["Troca"]
