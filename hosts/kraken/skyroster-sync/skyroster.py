@@ -661,6 +661,10 @@ GOOGLE_SCOPE = "https://www.googleapis.com/auth/calendar.app.created"
 GOOGLE_TOKEN = STATE_DIR / "google-token.json"
 # event colours (the rule names above, CSS) -> Google's palette ids
 GCOLOR = {"red": "11", "orange": "6", "yellow": "5", "green": "10", "blue": "9", "gray": "8"}   # Tomato, Tangerine, Banana, Basil, Blueberry, Graphite
+# Google shows event colours only to the calendar's owner - people it is shared with see one colour.
+# So the colour also goes into the title as a marker (Google calendars only; Nextcloud keeps real colours).
+GMARK = {"red": "🔴", "orange": "🟠", "yellow": "🟡", "green": "🟢", "gray": "◌", **CFG.get("google_markers", {})}
+GFMT = 3            # Google event format: bumping it rewrites every colleague event once (markers came in 3)
 
 
 def google_client():
@@ -778,7 +782,8 @@ class GoogleCal:
             t = lambda s: f"{dash(s[:8])}T{s[9:11]}:{s[11:13]}:{s[13:15]}"
             when = {"start": {"dateTime": t(e["start"]), "timeZone": LOCAL_TZ},
                     "end": {"dateTime": t(e["end"]), "timeZone": LOCAL_TZ}}
-        return {"iCalUID": uid, "summary": e["summary"], **when,
+        mark = GMARK.get(e.get("color") or "")
+        return {"iCalUID": uid, "summary": f"{mark} {e['summary']}" if mark else e["summary"], **when,
                 "description": e.get("desc") or "", "location": e.get("loc") or "",
                 **({"colorId": GCOLOR[e["color"]]} if e.get("color") in GCOLOR else {}), "transparency": "transparent" if e["transp"] == "TRANSPARENT" else "opaque",
                 "status": "tentative" if e.get("status") == "TENTATIVE" else "confirmed",
@@ -923,20 +928,21 @@ def projection_events(last_real, proj=None):
     return ev
 
 
-def sync_projection(dav, present, events, state=STATE_DIR, proj=None):
+def sync_projection(dav, present, events, state=STATE_DIR, proj=None, fmt=None):
     days = [day_uid_date(u) for u in events if u.startswith("skyroster-day-")]     # the roster day, not the start
     last_real = max(days) if days else "00000000"
     want = projection_events(last_real, proj)
     pf = state / "projection.json"
     old = json.loads(pf.read_text()) if pf.exists() else {}
-    wrote = [u for u, e in want.items() if old.get(u) != e or u not in present]
+    stale = old.pop("_fmt", None) != fmt              # writer format changed: rewrite all once
+    wrote = [u for u, e in want.items() if stale or old.get(u) != e or u not in present]
     for u in wrote:
         dav.put_event(u, want[u])
     dropped = [u for u in present if u.startswith("skyroster-proj-") and u not in want]
     for u in dropped:
         dav.delete(u)
     tmp = pf.with_suffix(".tmp")
-    tmp.write_text(json.dumps(want))
+    tmp.write_text(json.dumps({**want, **({"_fmt": fmt} if fmt else {})}))
     os.replace(tmp, pf)
     if wrote or dropped:
         print(f"projection: {len(want)} tentative days after {last_real} ({len(wrote)} written, {len(dropped)} now real)")
@@ -998,7 +1004,7 @@ def cmd_sync(full=False, dry=False, person=None):
         return e["start"][:6] in covered
 
     for e in new.values():
-        e["fmt"] = 2                       # event format version: bumping it rewrites every event once
+        e["fmt"] = 2 if p["sink"] == "nextcloud" else GFMT   # format version: bumping it rewrites every event once
     changed = [u for u in new if oldev.get(u) != new[u]]
     gone = [u for u, e in oldev.items() if u not in new and may_delete(u, e)]
 
@@ -1049,7 +1055,7 @@ def cmd_sync(full=False, dry=False, person=None):
             past["months"].add(time.strftime("%b", time.strptime(d, "%Y%m%d")) + (f" {d[:4]}" if d[:4] != today8[:4] else ""))
     print(f"synced {p['name']} {start}..{end}: {len(new)} events ({len(changed)} written, {len(gone)} deleted)")
     if p.get("projection"):                # each person's own rotation (their team), same rules: grey, tentative
-        sync_projection(dav, present, keep, state, p["projection"])
+        sync_projection(dav, present, keep, state, p["projection"], None if p["sink"] == "nextcloud" else GFMT)
     if old is None or not p["notify"]:
         return
     if future:
