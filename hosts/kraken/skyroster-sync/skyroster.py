@@ -6,7 +6,7 @@
   skyroster.py status  show how long the stored session lasts (no secrets)
   skyroster.py sync [--full] [--dry-run]
                        mirror the roster into the Nextcloud calendar: hourly window
-                       (today-15..+60, ntfy on changes) or --full (since FULL_FROM
+                       (today-7..+60, ntfy on changes) or --full (from 3 months back
                        to +120: silent alert for future changes, quiet summary for past)
   skyroster.py sync ... --person KEY   only that person (me or a colleague key); --dry-run lists
                        each event with its colour and description
@@ -173,10 +173,21 @@ def api(method, path, body=None):
 # ---------------------------------------------------------------- roster -> events
 
 LOCAL_TZ = "Europe/Lisbon"   # SkyRoster times are local wall-clock times without an offset
-# hourly run: recent past + near future; nightly full run: everything since FULL_FROM
-HOURLY_PAST = int(os.environ.get("SKYROSTER_HOURLY_PAST_DAYS", "15"))
+# hourly run: last week + near future; nightly full run: from the 1st of the month FULL_PAST_MONTHS
+# back (rolling - a fixed start would grow every month; SkyRoster has nothing before Sep 2026)
+HOURLY_PAST = int(os.environ.get("SKYROSTER_HOURLY_PAST_DAYS", "7"))
 HOURLY_FUTURE = int(os.environ.get("SKYROSTER_HOURLY_FUTURE_DAYS", "60"))
-FULL_FROM = os.environ.get("SKYROSTER_FULL_FROM", "2026-01-01")
+FULL_FROM = os.environ.get("SKYROSTER_FULL_FROM")          # fixed start (overrides the rolling one)
+FULL_PAST_MONTHS = int(os.environ.get("SKYROSTER_FULL_PAST_MONTHS", "3"))
+
+
+def full_from(now):
+    """1st of the month FULL_PAST_MONTHS before this one (e.g. 23 Dec -> 1 Sep)."""
+    if FULL_FROM:
+        return FULL_FROM
+    t = time.localtime(now)
+    y, m = divmod(t.tm_year * 12 + t.tm_mon - 1 - FULL_PAST_MONTHS, 12)
+    return f"{y:04d}-{m + 1:02d}-01"
 FULL_FUTURE = int(os.environ.get("SKYROSTER_FULL_FUTURE_DAYS", "120"))
 OFF_DAYS = os.environ.get("SKYROSTER_OFF_DAYS", "1") == "1"   # DC/DS as all-day "free" events
 
@@ -942,7 +953,7 @@ def all_people(include_disabled=False):
 
 def cmd_sync(full=False, dry=False, person=None):
     """hourly: today-HOURLY_PAST .. today+HOURLY_FUTURE, alerts for changes from today on.
-    full (nightly): FULL_FROM .. today+FULL_FUTURE, future changes as a silent alert,
+    full (nightly): full_from() .. today+FULL_FUTURE, future changes as a silent alert,
     past changes as a quiet one-line summary. Each run only touches its own window.
     The caller holds the run lock (one run at a time, people one after the other)."""
     p = person or all_people()[0]
@@ -952,7 +963,7 @@ def cmd_sync(full=False, dry=False, person=None):
     emp = p["emp"] or api("GET", PATHS["me"])["result"]["userId"]
     now = time.time()
     day = lambda off: time.strftime("%Y-%m-%d", time.localtime(now + off * 86400))
-    start, end = (FULL_FROM, day(FULL_FUTURE)) if full else (day(-HOURLY_PAST), day(HOURLY_FUTURE))
+    start, end = (full_from(now), day(FULL_FUTURE)) if full else (day(-HOURLY_PAST), day(HOURLY_FUTURE))
     new, covered, cancelled, req_from = collect(emp, start, end, own=p["own"])
     if not covered:
         raise RuntimeError(f"roster API returned no shifts for {start}..{end} - nothing changed")

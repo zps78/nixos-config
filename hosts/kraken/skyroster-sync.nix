@@ -1,8 +1,8 @@
 # ../../hosts/kraken/skyroster-sync.nix
 #
 # Work roster (SkyRoster) -> Nextcloud calendar "SkyRoster" (URL .../calendars/zp/roster/;
-# display name; "NAV" is kept for the work Outlook calendar) (2026-12-17). Hourly (today-15..+60 days)
-# and nightly at 02:00 (2026-01-01..+120 days, SkyRoster back-fills the year):
+# display name; "NAV" is kept for the work Outlook calendar) (2026-12-17). Hourly (today-7..+60 days)
+# and nightly at 02:00 (1st of the month 3 months back ..+120 days, rolling; corrections to recent months):
 # fetch my roster (shifts, days off, approved/pending leave and duties) and
 # mirror it into the calendar - one event per
 # roster day / request with a stable UID, so changes update in place and
@@ -45,7 +45,7 @@ let
   '';
   runs = {
     skyroster-sync      = { what = "hourly";          args = "";       when = "hourly";              timeout = "5min"; };
-    skyroster-sync-full = { what = "nightly, all 2026"; args = " --full"; when = "*-*-* 02:00:00"; timeout = "20min"; };
+    skyroster-sync-full = { what = "nightly, 3 months back"; args = " --full"; when = "*-*-* 02:00:00"; timeout = "20min"; };
   };
   login = pkgs.writeShellScriptBin "skyroster-login" ''
     exec env ${env} ${pkgs.python3}/bin/python3 -I ${script} login
@@ -57,8 +57,8 @@ in
 
   environment.systemPackages = [ cli login ];
 
-  # hourly: today-15 .. +60 days, alerts on changes from today on
-  # nightly 02:00 (--full): 2026-01-01 .. +120 days - back-filled/corrected past days
+  # hourly: today-7 .. +60 days, alerts on changes from today on
+  # nightly 02:00 (--full): 1st of the month 3 months back .. +120 days (rolling) - corrected past days
   # as one quiet summary ("Past roster updated"), far-future changes as a silent alert.
   # Each run only touches its own window; a lock keeps them from overlapping.
   systemd.services = lib.mapAttrs (name: v: {
