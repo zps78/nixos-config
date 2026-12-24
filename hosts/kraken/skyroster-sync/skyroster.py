@@ -13,6 +13,9 @@
                        each event with its colour and description
   skyroster.py people  the team (name, short name, id) to pick colleagues for the config
   skyroster.py google-login  once: Google sign-in (the calendars this app creates for colleagues)
+  skyroster.py gmail-login   once: Google sign-in to send the colleagues' daily email (send only)
+  skyroster.py digest [--dry-run] [--person KEY]
+                       the colleagues' daily email: what changed since the last one (net)
   skyroster.py types FROM [TO]  shift + leave/duty types seen, with counts
 
 The session (OIDC refresh token of the roster web client) lives in
@@ -927,14 +930,15 @@ def google_client():
     return json.loads(Path(f).read_text())["installed"]
 
 
-def cmd_google_login():
+def cmd_google_login(scope=None, token_file=None):
+    scope, token_file = scope or GOOGLE_SCOPE, token_file or GOOGLE_TOKEN
     c = google_client()
     verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     state, redirect = secrets.token_urlsafe(16), "http://127.0.0.1:8765/"
     print("1. Open this link, sign in with the Google account that should own the calendars, allow:\n")
     print("https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
-        "client_id": c["client_id"], "redirect_uri": redirect, "response_type": "code", "scope": GOOGLE_SCOPE,
+        "client_id": c["client_id"], "redirect_uri": redirect, "response_type": "code", "scope": scope,
         "access_type": "offline", "prompt": "consent", "state": state,
         "code_challenge": challenge, "code_challenge_method": "S256"}) + "\n")
     print("2. The browser then fails to open a 127.0.0.1 page - that's expected.")
@@ -951,28 +955,34 @@ def cmd_google_login():
     if not tok.get("refresh_token"):
         raise SystemExit("Google sent no refresh token - remove the app's access at myaccount.google.com and try again")
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    fd = os.open(GOOGLE_TOKEN, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = os.open(token_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump({"refresh_token": tok["refresh_token"], "scope": tok.get("scope")}, f)
     print("signed in to Google; token stored")
+
+
+def google_access(token_file=None, login="google-login"):
+    """a fresh access token from a stored Google sign-in"""
+    token_file = token_file or GOOGLE_TOKEN
+    if not token_file.exists():
+        raise LoginNeeded(f"no Google sign-in - run: sudo skyroster {login}")
+    c, t = google_client(), json.loads(token_file.read_text())
+    body = urllib.parse.urlencode({"client_id": c["client_id"], "client_secret": c["client_secret"],
+                                   "refresh_token": t["refresh_token"], "grant_type": "refresh_token"}).encode()
+    try:
+        with urllib.request.urlopen(urllib.request.Request("https://oauth2.googleapis.com/token", data=body), timeout=30) as r:
+            return json.load(r)["access_token"]
+    except urllib.error.HTTPError as e:
+        if e.code in (400, 401):
+            raise LoginNeeded(f"Google sign-in rejected (HTTP {e.code}) - log in again: sudo skyroster {login}")
+        raise
 
 
 class GoogleCal:
     API = "https://www.googleapis.com/calendar/v3"
 
     def __init__(self, person):
-        if not GOOGLE_TOKEN.exists():
-            raise LoginNeeded("no Google sign-in - run: sudo skyroster google-login")
-        c, t = google_client(), json.loads(GOOGLE_TOKEN.read_text())
-        body = urllib.parse.urlencode({"client_id": c["client_id"], "client_secret": c["client_secret"],
-                                       "refresh_token": t["refresh_token"], "grant_type": "refresh_token"}).encode()
-        try:
-            with urllib.request.urlopen(urllib.request.Request("https://oauth2.googleapis.com/token", data=body), timeout=30) as r:
-                self.token = json.load(r)["access_token"]
-        except urllib.error.HTTPError as e:
-            if e.code in (400, 401):
-                raise LoginNeeded(f"Google sign-in rejected (HTTP {e.code}) - log in again: sudo skyroster google-login")
-            raise
+        self.token = google_access()
         self.p, self.idfile, self.ids, self.colors = person, person["state"] / "google-calendar.json", {}, {}
         self.recoloured = set()            # events found in another colour than ours (put back)
         self.cal = json.loads(self.idfile.read_text())["id"] if self.idfile.exists() else None
@@ -1329,7 +1339,7 @@ def all_people(include_disabled=False):
     for k, c in (CFG.get("people") or {}).items():
         if include_disabled or c.get("enabled", True):
             out.append(dict(key=k, name=c.get("name", k), emp=c["employee"], own=False, notify=False,
-                            sink=c.get("sink", "google"), calendar=c.get("calendar"), state=STATE_DIR / "people" / k,
+                            sink=c.get("sink", "google"), calendar=c.get("calendar"), email=c.get("email"), state=STATE_DIR / "people" / k,
                             projection=c.get("projection")))   # their own team's rotation, if given
     return out
 
@@ -1449,6 +1459,117 @@ def cmd_sync(full=False, dry=False, person=None):
         print("past:", msg)
 
 
+# ---------------------------------------------------------------- colleagues' daily email
+
+# Once a day (20:00, skyroster-digest) each colleague with an "email" in the private config gets
+# what changed in their roster since the previous email - net: a shift changed and changed back
+# in between is not there (user 2026-12-24). Read from the state the syncs keep (no SkyRoster or
+# calendar calls), against a snapshot taken at the previous email (people/KEY/digest.json).
+# Sent from the Google account that shares the calendars, Gmail API with send-only scope
+# (`skyroster gmail-login`, its own token). No address or no sign-in yet: the email goes to the
+# journal instead. In Portuguese, like the roster notifications.
+
+GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.send"
+GMAIL_TOKEN = STATE_DIR / "gmail-token.json"
+DIGEST_STALE_H = 6                 # a colleague whose sync has not run for this long: no email (it alerts itself)
+
+
+def send_mail(to, subject, text):
+    from email.message import EmailMessage
+    m = EmailMessage()
+    m["To"], m["Subject"] = to, subject
+    m.set_content(text)
+    tok = google_access(GMAIL_TOKEN, "gmail-login")
+    r = urllib.request.Request("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", method="POST",
+                               data=json.dumps({"raw": base64.urlsafe_b64encode(m.as_bytes()).decode()}).encode(),
+                               headers={"Authorization": "Bearer " + tok, "Content-Type": "application/json", "User-Agent": UA})
+    try:
+        urllib.request.urlopen(r, timeout=60).close()
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"Gmail send: HTTP {e.code} {e.read()[:200]!r}")
+
+
+def digest_snapshot(events, today8):
+    return {"events": {u: {k: e.get(k) for k in ("summary", "start", "end", "allday")}
+                       for u, e in events.items() if e["start"][:8] >= today8},
+            "last_real": max((day_uid_date(u) for u in events if u.startswith("skyroster-day-")), default=None)}
+
+
+def digest_lines(base, events, today8, proj_days):
+    """(published month names, lines) - net differences between the snapshot and now, from today on"""
+    before = {u: e for u, e in base["events"].items() if e["start"][:8] >= today8}
+    now = {u: e for u, e in events.items() if e["start"][:8] >= today8}
+    last = base.get("last_real")
+    fresh = {} if not (last and proj_days) else {
+        day_uid_date(u): u for u in now if u.startswith("skyroster-day-") and u not in before and day_uid_date(u) > max(last, today8)}
+    when = lambda e: e and (e["summary"], e["start"], e["end"], e["allday"])
+    lines = []
+    for u in sorted(set(before) | set(now), key=lambda u: (now.get(u) or before.get(u))["start"]):
+        a, b = before.get(u), now.get(u)
+        if u in fresh.values() or when(a) == when(b):
+            continue
+        same = bool(a and b and a["summary"] == b["summary"])
+        lines.append(f"{day_of(b or a)}: {label(a, same)} → {label(b, same)}")
+    names, pub = published_summary({d: now[u]["summary"] for d, u in fresh.items()}, proj_days) if fresh else ([], [])
+    return names, lines, pub
+
+
+def cmd_digest(dry=False, only=None):
+    import fcntl
+    now = time.time()
+    today8 = time.strftime("%Y%m%d", time.localtime(now))
+    people = [p for p in all_people() if not p["own"] and only in (None, p["key"])]
+    lock = open(STATE_DIR / "lock", "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)             # never read halfway through a sync
+    failures = []
+    for p in people:
+        sf, bf = p["state"] / "events.json", p["state"] / "digest.json"
+        if not sf.exists():
+            continue
+        st = json.loads(sf.read_text())
+        if now - st.get("updated", 0) > DIGEST_STALE_H * 3600:
+            print(f"{p['key']}: roster state is {(now - st.get('updated', 0)) / 3600:.0f} h old - no email today")
+            continue
+        snap = {**digest_snapshot(st["events"], today8), "taken": int(now)}
+        if not bf.exists():
+            if not dry:
+                bf.write_text(json.dumps(snap))
+            print(f"{p['key']}: first snapshot - emails from the next run on")
+            continue
+        base = json.loads(bf.read_text())
+        names, lines, pub = digest_lines(base, st["events"], today8, (p.get("projection") or {}).get("days") or {})
+        if lines or pub:
+            t = time.localtime(base.get("taken", now))
+            subject = " · ".join(([f"Escala publicada ({', '.join(names)})"] if pub else [])
+                                 + ([f"Escala alterada ({len(lines)})"] if lines else []))
+            first = p["name"].split()[0]
+            cal = p.get("calendar") or f"SkyRoster-{p['key']}"
+            text = "\n".join([f"Olá {first},", "",
+                              *([f"Alterações na escala desde {pt_day(time.strftime('%Y%m%d', t))} às {time.strftime('%H:%M', t)}:", "", *lines, ""] if lines else []),
+                              *([*pub, ""] if pub else []),
+                              f"Mensagem automática, uma vez por dia, só com o que mudou desde a anterior. O calendário {cal} já está atualizado."])
+            to = p.get("email")
+            if dry or not to:
+                print(f"--- {p['key']}: {'would email' if to else 'no address yet, not sent'}: {subject}\n{text}\n")
+            else:
+                try:
+                    send_mail(to, subject, text)
+                    print(f"{p['key']}: emailed: {subject}")
+                except LoginNeeded:
+                    raise
+                except Exception as e:
+                    failures.append(f"{p['key']}: {e!r}")
+                    continue                     # snapshot kept: the next email still has it all
+        else:
+            print(f"{p['key']}: no changes")
+        if not dry:
+            tmp = bf.with_suffix(".tmp")
+            tmp.write_text(json.dumps(snap))
+            os.replace(tmp, bf)
+    if failures:
+        raise SystemExit("digest email failing - " + "; ".join(failures))
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
     if cmd == "login":
@@ -1510,6 +1631,10 @@ if __name__ == "__main__":
             raise SystemExit("sync failing - " + "; ".join(failures))
     elif cmd == "google-login":   # once: Google sign-in for the colleagues' calendars
         cmd_google_login()
+    elif cmd == "gmail-login":    # once: Google sign-in to send the colleagues' daily email (send only)
+        cmd_google_login(GMAIL_SCOPE, GMAIL_TOKEN)
+    elif cmd == "digest":         # the colleagues' daily email
+        cmd_digest(dry="--dry-run" in sys.argv, only=sys.argv[sys.argv.index("--person") + 1] if "--person" in sys.argv else None)
     elif cmd == "people":     # the team list, to pick colleagues for the config (name, short name, id)
         for e in sorted(api("GET", PATHS["employees"]).get("result", []), key=lambda e: (e.get("personalData") or {}).get("displayName") or ""):
             pd = e.get("personalData") or {}

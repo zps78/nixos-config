@@ -18,6 +18,9 @@
 #   sudo skyroster sync --person KEY --dry-run   preview one person (colour + description)
 #   sudo skyroster google-login once: Google sign-in for the colleagues' calendars (scope:
 #                               only calendars this app creates; token in the state dir)
+#   sudo skyroster gmail-login  once: Google sign-in for the colleagues' daily email (scope:
+#                               send only; its own token). Address: "email" per person, private config
+#   sudo skyroster digest --dry-run   the daily email as it would go out now (20:10, skyroster-digest)
 #   sudo systemctl start skyroster-sync-full   the nightly full run, now
 #   sudo systemctl start skyroster-sync ; journalctl -u skyroster-sync
 #
@@ -46,8 +49,11 @@ let
   runs = {
     # grace = hours of failures before the unit fails (-> alert)
     # nobody edits rosters at night: 03, 06, hourly 08-20, 22 (16 runs) + the thorough run at midnight
-    skyroster-sync      = { what = "daytime, everyone";             args = "";       when = "*-*-* 03,06,08..20,22:00:00"; timeout = "10min"; grace = "3"; };
-    skyroster-sync-full = { what = "midnight, 3 months back..+1 y"; args = " --full"; when = "*-*-* 00:00:00";             timeout = "20min"; grace = "3"; };
+    skyroster-sync      = { what = "daytime, everyone";             cmd = "sync";        when = "*-*-* 03,06,08..20,22:00:00"; timeout = "10min"; grace = "3"; };
+    skyroster-sync-full = { what = "midnight, 3 months back..+1 y"; cmd = "sync --full"; when = "*-*-* 00:00:00";             timeout = "20min"; grace = "3"; };
+    # the colleagues' daily email (user 2026-12-24: 20:00) - net changes since the previous one, read
+    # from the state; 20:10 so the 20:00 sync has run (the lock makes it wait if it still runs)
+    skyroster-digest    = { what = "colleagues' daily email";       cmd = "digest";      when = "*-*-* 20:10:00";             timeout = "10min"; grace = "0"; };
   };
   login = pkgs.writeShellScriptBin "skyroster-login" ''
     exec env ${env} ${pkgs.python3}/bin/python3 -I ${script} login
@@ -77,7 +83,7 @@ in
     };
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${pkgs.python3}/bin/python3 -I ${script} sync${v.args}";
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${script} ${v.cmd}";
       StateDirectory = "skyroster-sync";
       StateDirectoryMode = "0700";
       LoadCredential = [
