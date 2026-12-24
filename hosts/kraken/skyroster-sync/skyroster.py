@@ -819,6 +819,21 @@ def to_ics(uid, e):
 
 # ---------------------------------------------------------------- Nextcloud (CalDAV, stdlib only)
 
+# A timed event crossing midnight (night shifts: N22 22:00 -> 08:00) goes to the calendar as two
+# events, one up to midnight and one from it (user 2026-12-24: Google first, then Nextcloud too -
+# "looks better"). The second half's UID is ours + SPLIT; state, diffing and alerts still see one.
+SPLIT = "-after-midnight"
+
+
+def split_parts(uid, e):
+    """[(uid, event)]: two halves split at midnight when a timed event runs into the next day."""
+    if not e["allday"]:
+        mid = time.strftime("%Y%m%dT000000", time.localtime(time.mktime(time.strptime(e["start"][:8] + " 12", "%Y%m%d %H")) + 86400))
+        if e["start"] < mid < e["end"] and e["end"][:8] == mid[:8]:
+            return [(uid, {**e, "end": mid}), (uid + SPLIT, {**e, "start": mid})]
+    return [(uid, e)]
+
+
 class CalDAV:
     def __init__(self):
         self.base = os.environ.get("NEXTCLOUD_URL", "https://cloud.jpc.onl").rstrip("/")
@@ -852,20 +867,32 @@ class CalDAV:
     def our_hrefs(self):
         _, xml = self.req("PROPFIND", self.cal, '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/></d:prop></d:propfind>',
                           {"Depth": "1", "Content-Type": "application/xml"})
-        import re
-        return {m.split("/")[-1][:-4] for m in re.findall(r"<d:href>([^<]*skyroster-[^<]*\.ics)</d:href>", xml)}
+        self.have = {m.split("/")[-1][:-4] for m in re.findall(r"<d:href>([^<]*skyroster-[^<]*\.ics)</d:href>", xml)}
+        return {u.removesuffix(SPLIT) for u in self.have}      # either half = the event is there
 
     def put(self, uid, ics):
         self.req("PUT", self.cal + uid + ".ics", ics, {"Content-Type": "text/calendar; charset=utf-8"})
 
     def put_event(self, uid, e):
-        self.put(uid, to_ics(uid, e))
+        parts = split_parts(uid, e)
+        for u, pe in parts:
+            self.put(u, to_ics(u, pe))
+            self.have.add(u)
+        if len(parts) == 1:                    # no longer crossing midnight: drop a second half
+            self._delete(uid + SPLIT)
 
     def delete(self, uid):
         self.req("DELETE", self.cal + uid + ".ics", ok=(200, 204, 404))
+        self.have.discard(uid)
+        self._delete(uid + SPLIT)
+
+    def _delete(self, uid):
+        if uid in self.have:
+            self.req("DELETE", self.cal + uid + ".ics", ok=(200, 204, 404))
+            self.have.discard(uid)
 
     def complete(self, uid, e):
-        return True
+        return all(u in self.have for u, _ in split_parts(uid, e))
 
 
 # ---------------------------------------------------------------- Google Calendar (colleagues)
@@ -888,10 +915,6 @@ GCLASS = {"ts": "5", "bht": "11", "holiday": "4", "rotation": "9", "proj": "8"}
 # "see all event details" only the calendar colour. Colleagues get edit access (2026-12-23), so no
 # title markers by default; CFG "google_markers" ({"ts": "🟡", ...} by class) would add them again.
 GMARK = dict(CFG.get("google_markers", {}))
-# A timed event crossing midnight (night shifts: N22 22:00 -> 08:00) goes to Google as two events,
-# one up to midnight and one from it (user 2026-12-24: Google only - Nextcloud keeps one). The
-# second half's iCalUID is ours + GSPLIT; state, diffing and alerts still see one event.
-GSPLIT = "-after-midnight"
 GFMT = 4            # Google event format: bumping it rewrites every colleague event once (3 = markers, 4 = none)
 
 
@@ -946,7 +969,8 @@ class GoogleCal:
             if e.code in (400, 401):
                 raise SystemExit(f"Google sign-in rejected (HTTP {e.code}) - log in again: sudo skyroster google-login")
             raise
-        self.p, self.idfile, self.ids = person, person["state"] / "google-calendar.json", {}
+        self.p, self.idfile, self.ids, self.colors = person, person["state"] / "google-calendar.json", {}, {}
+        self.recoloured = set()            # events found in another colour than ours (put back)
         self.cal = json.loads(self.idfile.read_text())["id"] if self.idfile.exists() else None
 
     def req(self, method, path, body=None, ok=()):
@@ -986,7 +1010,9 @@ class GoogleCal:
     def our_hrefs(self):
         # our uid is the iCalUID; Google picks the event id (an insert may carry one or the other,
         # never both) - remembered here for updates and deletes
-        out, q = set(), {"maxResults": "2500", "showDeleted": "false", "fields": "items(id,iCalUID),nextPageToken",
+        # colorId too: an event recoloured by hand (colleagues can edit) is put back on the next run,
+        # at no extra cost - this listing runs every time anyway
+        out, q = set(), {"maxResults": "2500", "showDeleted": "false", "fields": "items(id,iCalUID,colorId),nextPageToken",
                          "privateExtendedProperty": "source=kraken-skyroster"}
         while True:
             st, page = self.req("GET", self.ev_path() + "?" + urllib.parse.urlencode(q), ok=(404,))
@@ -998,22 +1024,24 @@ class GoogleCal:
             for i in page.get("items", []):
                 if i.get("iCalUID"):
                     self.ids[i["iCalUID"]] = i["id"]
-                    out.add(i["iCalUID"].removesuffix(GSPLIT))      # either half = the event is there
+                    self.colors[i["iCalUID"]] = i.get("colorId")
+                    out.add(i["iCalUID"].removesuffix(SPLIT))       # either half = the event is there
             if not page.get("nextPageToken"):
                 return out
             q["pageToken"] = page["nextPageToken"]
 
-    @staticmethod
-    def parts(uid, e):
-        """[(iCalUID, event)]: two halves split at midnight when a timed event runs into the next day."""
-        if not e["allday"]:
-            mid = time.strftime("%Y%m%dT000000", time.localtime(time.mktime(time.strptime(e["start"][:8] + " 12", "%Y%m%d %H")) + 86400))
-            if e["start"] < mid < e["end"] and e["end"][:8] == mid[:8]:
-                return [(uid, {**e, "end": mid}), (uid + GSPLIT, {**e, "start": mid})]
-        return [(uid, e)]
+    parts = staticmethod(split_parts)
 
     def complete(self, uid, e):
-        return all(u in self.ids for u, _ in self.parts(uid, e))
+        """both halves there, each in the colour we gave it"""
+        ok = True
+        for u, pe in self.parts(uid, e):
+            if u not in self.ids:
+                ok = False
+            elif self.colors.get(u) != self.color(pe):
+                self.recoloured.add(u)
+                ok = False
+        return ok
 
     @staticmethod
     def body(uid, e):
@@ -1048,7 +1076,7 @@ class GoogleCal:
         for u, pe in parts:
             self._put(u, pe)
         if len(parts) == 1:                    # no longer crossing midnight: drop a second half
-            self._delete(uid + GSPLIT)
+            self._delete(uid + SPLIT)
 
     def _put(self, uid, e):
         b = self.body(uid, e)
@@ -1066,12 +1094,12 @@ class GoogleCal:
             self.req("PUT", self.ev_path(eid), b)
         else:
             eid = r["id"]
-        self.ids[uid] = eid
+        self.ids[uid], self.colors[uid] = eid, b.get("colorId")
         time.sleep(0.1)                                    # gentle on the first full backfill
 
     def delete(self, uid):
         self._delete(uid)
-        self._delete(uid + GSPLIT)
+        self._delete(uid + SPLIT)
 
     def _delete(self, uid):
         eid = self.ids.get(uid)
@@ -1345,6 +1373,8 @@ def cmd_sync(full=False, dry=False, person=None):
     print(f"synced {p['name']} {start}..{end}: {len(new)} events ({len(wrote)} written, {len(gone)} deleted)")
     if p.get("projection"):                # each person's own rotation (their team), same rules: grey, tentative
         sync_projection(dav, present, keep, state, p["projection"], None if p["sink"] == "nextcloud" else GFMT)
+    if getattr(dav, "recoloured", None):
+        print(f"{len(dav.recoloured)} Google events had another colour - put back")
     if old is None or not p["notify"]:
         return
     if future:
