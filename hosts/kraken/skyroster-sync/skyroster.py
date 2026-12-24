@@ -18,7 +18,7 @@
 The session (OIDC refresh token of the roster web client) lives in
 $SKYROSTER_STATE/session.json, mode 0600. Nothing here prints a token.
 """
-import base64, hashlib, json, os, secrets, sys, time, urllib.parse, urllib.request, urllib.error
+import base64, hashlib, json, os, re, secrets, sys, time, urllib.parse, urllib.request, urllib.error
 from pathlib import Path
 
 # Everything specific to the roster system (login server, client, API address and
@@ -584,6 +584,25 @@ def traded(code, swapped):
     return f"{code} {TRADE_MARK}" if swapped and TRADE_MARK else code
 
 
+# Descriptions: first what we put together from SkyRoster's data (TS/BHT hours, Troca com ...,
+# A/P), then on its own line the type's name as SkyRoster has it ("Descanso Semanal",
+# "742 - Férias Operacionais", "Manhã Formação") - except the plain rotation shifts, whose name
+# only repeats code and times (CFG "plain_types": a regex on the name, default below).
+PLAIN_TYPES = re.compile(CFG.get("plain_types", r"(Manhã|Tarde|Noite)( \d)? \d\d_\d\d"))
+
+
+def with_name(ours, name, code=None):
+    """Our description, then SkyRoster's type name on the line below (unless plain/redundant)."""
+    name = (name or "").strip()
+    if not name or name in ("?", code) or PLAIN_TYPES.match(name):
+        return ours
+    return "\n".join(x for x in (ours, name) if x)
+
+
+def type_name(sh):
+    return X.type_names.get((sh.get("shiftTypeId") or "").upper())
+
+
 def shift_events(days):
     """{uid: event} for roster days; event = dict(summary, start, end, allday, desc, transp[, loc, geo])."""
     ev = {}
@@ -598,7 +617,7 @@ def shift_events(days):
                 tt = trade_tags(sh["date"])    # a day off you got through a trade says so
                 color, cls = type_color(sh, "off")
                 ev[uid] = dict(summary=traded(code, tt or sh.get("swapped")), start=ymd(sh["date"]), end=None, allday=True,
-                               desc=" · ".join(tt),      # only a trade note: the code says the rest
+                               desc=with_name(" · ".join(tt), type_name(sh), code),   # trade note, then the type's name
                                transp="TRANSPARENT", color=color, cls=cls)
             continue
         tags, splits = [], []
@@ -628,7 +647,7 @@ def shift_events(days):
             splits.append(ext)
         color, cls = work_color(splits) or type_color(sh, "shift")
         ev[uid] = dict(summary=traded(code, sh.get("swapped")), start=hms(sh["startTime"]), end=hms(sh["endTime"]), allday=False,
-                       desc=" · ".join(tags),          # only what the title/time don't say: TS/BHT, troca, A/P
+                       desc=with_name(" · ".join(tags), type_name(sh), code),   # TS/BHT, troca, A/P, then the type's name
                        transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"),   # workplace: working shifts only
                        color=color, cls=cls)
     return ev
@@ -677,7 +696,7 @@ def request_events(r, nums):
     if r["typeName"] in CFG.get("hidden_types", []) or num.strip() in CFG.get("hidden_types", []):
         return [(uid, None)]                               # bookkeeping entries, not days (config)
     split = X.duty.get(r["requestId"].upper())
-    desc = pay(*split) if split and any(split) else ""     # like shifts: only what the title doesn't say
+    desc = with_name(pay(*split) if split and any(split) else "", r["typeName"], name)   # TS/BHT, then the type's name
     # its type's colour, as SkyRoster's grid shows it (duties too, whoever pays them)
     dcol = {"color": r.get("color") or None, "cls": "duty" if r.get("_kind") == "duty" else "leave"}
     transp = "OPAQUE" if r.get("_kind") == "duty" else "TRANSPARENT"   # duties = busy (work), leave = free
