@@ -50,7 +50,8 @@ let
     # grace = hours of failures before the unit fails (-> alert)
     # nobody edits rosters at night: 03, 06, hourly 08-20, 22 (16 runs) + the thorough run at midnight
     skyroster-sync      = { what = "daytime, everyone";             cmd = "sync";        when = "*-*-* 03,06,08..20,22:00:00"; timeout = "10min"; grace = "3"; };
-    skyroster-sync-full = { what = "midnight, 3 months back..+1 y"; cmd = "sync --full"; when = "*-*-* 00:00:00";             timeout = "20min"; grace = "3"; };
+    skyroster-sync-full = { what = "midnight, 3 months back..+1 y"; cmd = "sync --full"; when = "*-*-* 00:00:00";             timeout = "45min"; grace = "3"; };
+    # 45 min nightly: a new colleague's first fill on Google (~500 events) took 19 min (2026-12-24)
     # the colleagues' daily email (user 2026-12-24: 20:00) - net changes since the previous one, read
     # from the state; 20:10 so the 20:00 sync has run (the lock makes it wait if it still runs)
     skyroster-digest    = { what = "colleagues' daily email";       cmd = "digest";      when = "*-*-* 20:10:00";             timeout = "10min"; grace = "0"; };
