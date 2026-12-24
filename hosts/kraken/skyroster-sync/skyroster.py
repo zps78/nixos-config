@@ -575,9 +575,9 @@ def requests_list():
     return out
 
 
-# A traded day says so in its title, like the trade icon on SkyRoster's grid: "M06 🔁", "DC 🔁"
+# A traded day says so in its title, like the trade icon on SkyRoster's grid: "M06 ⇄", "DC ⇄"
 # (the description says with whom and what for what). CFG "trade_mark" changes it, "" = none.
-TRADE_MARK = CFG.get("trade_mark", "🔁")
+TRADE_MARK = CFG.get("trade_mark", "⇄")
 
 
 def traded(code, swapped):
