@@ -20,6 +20,7 @@
 #                               only calendars this app creates; token in the state dir)
 #   sudo skyroster gmail-login  once: Google sign-in for the colleagues' daily email (scope:
 #                               send only; its own token). Address: "email" per person, private config
+#   sudo skyroster sync --onboard 6   first fill of up to 6 newly enabled colleagues (hourly at :20)
 #   sudo skyroster digest --dry-run   the daily email as it would go out now (20:10, skyroster-digest)
 #   sudo systemctl start skyroster-sync-full   the nightly full run, now
 #   sudo systemctl start skyroster-sync ; journalctl -u skyroster-sync
@@ -49,12 +50,15 @@ let
   runs = {
     # grace = hours of failures before the unit fails (-> alert)
     # nobody edits rosters at night: 03, 06, hourly 08-20, 22 (16 runs) + the thorough run at midnight
-    skyroster-sync      = { what = "daytime, everyone";             cmd = "sync";        when = "*-*-* 03,06,08..20,22:00:00"; timeout = "10min"; grace = "3"; };
+    skyroster-sync      = { what = "daytime, everyone";             cmd = "sync";        when = "*-*-* 03,06,08..20,22:00:00"; timeout = "20min"; grace = "3"; };
     skyroster-sync-full = { what = "midnight, 3 months back..+1 y"; cmd = "sync --full"; when = "*-*-* 00:00:00";             timeout = "45min"; grace = "3"; };
     # 45 min nightly: a new colleague's first fill on Google (~500 events) took 19 min (2026-12-24)
     # the colleagues' daily email (user 2026-12-24: 20:00) - net changes since the previous one, read
     # from the state; 20:10 so the 20:00 sync has run (the lock makes it wait if it still runs)
-    skyroster-digest    = { what = "colleagues' daily email";       cmd = "digest";      when = "*-*-* 20:10:00";             timeout = "10min"; grace = "0"; };
+    # newly enabled colleagues: their first fill, 6 per hour (~5 min each, lock per person, so
+    # the runs above wait for one at most - hence their 20 min); nothing waiting = no requests
+    skyroster-onboard   = { what = "first fill of new colleagues";  cmd = "sync --onboard 6"; when = "*-*-* *:20:00";      timeout = "55min"; grace = "3"; };
+    skyroster-digest    = { what = "colleagues' daily email";       cmd = "digest";      when = "*-*-* 20:10:00";             timeout = "20min"; grace = "0"; };
   };
   login = pkgs.writeShellScriptBin "skyroster-login" ''
     exec env ${env} ${pkgs.python3}/bin/python3 -I ${script} login

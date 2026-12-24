@@ -8,6 +8,8 @@
                        mirror the roster into the Nextcloud calendar: hourly window
                        (today-7..+60, ntfy on changes) or --full (from 3 months back to +1 year
                        to +120: silent alert for future changes, quiet summary for past)
+  skyroster.py sync --onboard N   the first fill of up to N newly enabled colleagues (the
+                       regular runs skip them until then)
   skyroster.py sync ... --person KEY   only that person (me or a colleague key); --colleagues: all
                        but me; --dry-run lists
                        each event with its colour and description
@@ -1598,18 +1600,41 @@ if __name__ == "__main__":
             people = [p for p in people if not p["own"]]
         if not people:
             raise SystemExit(f"no person {only!r} (keys: {', '.join(p['key'] for p in all_people(include_disabled=True))})")
+        # A newly enabled colleague's first fill is slow (~500 Google events, ~5 min). The regular runs
+        # leave them to `sync --onboard N` (skyroster-onboard, hourly): N at a time, the whole window,
+        # the lock taken per person so the regular runs only ever wait for one (user 2026-12-24).
+        onboard = int(sys.argv[sys.argv.index("--onboard") + 1]) if "--onboard" in sys.argv else 0
+        new = lambda p: not p["own"] and not (p["state"] / "events.json").exists()
+        if onboard:
+            people = [p for p in people if new(p)][:onboard]
+            if not people:
+                sys.exit(0)                      # nobody waiting: no requests at all
+            full = True
+        elif not only:
+            waiting = [p["key"] for p in people if new(p)]
+            if waiting:
+                print(f"{len(waiting)} colleagues waiting for their first fill (skyroster-onboard): {', '.join(waiting)}")
+            people = [p for p in people if not new(p)]
         for p in people:                         # my employee id too: I am in the team lists like everyone
             if not p["emp"]:
                 p["emp"] = my_id()
         TEAM_EMPS[:] = [p["emp"] for p in people]
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         lock = open(STATE_DIR / "lock", "w")
-        fcntl.flock(lock, fcntl.LOCK_EX)         # the nightly and hourly runs never write at the same time
+        if not onboard:
+            fcntl.flock(lock, fcntl.LOCK_EX)     # the nightly and hourly runs never write at the same time
         failures = []
         for p in people:
-            failing = p["state"] / ("failing-since-full" if full else "failing-since")
+            failing = p["state"] / ("failing-since-onboard" if onboard else "failing-since-full" if full else "failing-since")
             try:
-                cmd_sync(full=full, dry=dry, person=p)
+                if onboard:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                    print(f"first fill: {p['name']}")
+                try:
+                    cmd_sync(full=full, dry=dry, person=p)
+                finally:
+                    if onboard:
+                        fcntl.flock(lock, fcntl.LOCK_UN)
                 failing.unlink(missing_ok=True)
             except LoginNeeded:
                 raise
