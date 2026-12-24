@@ -1011,16 +1011,29 @@ class GoogleCal:
     def ev_path(self, eid=""):
         return f"/calendars/{urllib.parse.quote(self.cal, safe='')}/events" + (f"/{eid}" if eid else "")
 
+    DESC = "Escala SkyRoster (sincronizada automaticamente)"
+
+    def description(self):
+        # the address to share it with, when known (user 2026-12-24: easier to share later)
+        return self.DESC + (f"\nPartilhar com: {self.p['email']}" if self.p.get("email") else "")
+
+    def _save_info(self, info):
+        tmp = self.idfile.with_suffix(".tmp")
+        tmp.write_text(json.dumps(info))
+        os.replace(tmp, self.idfile)
+
     def ensure_calendar(self):
+        want = self.description()
         if self.cal:                    # known: trust it - our_hrefs() recreates it if the listing says 404
+            info = json.loads(self.idfile.read_text())
+            if info.get("description", self.DESC) != want:          # set once, again only when it changes
+                self.req("PATCH", f"/calendars/{urllib.parse.quote(self.cal, safe='')}", {"description": want})
+                self._save_info({**info, "description": want})
             return
         name = self.p.get("calendar") or f"SkyRoster-{self.p['key']}"
-        _, c = self.req("POST", "/calendars", {"summary": name, "timeZone": LOCAL_TZ,
-                                               "description": "Escala SkyRoster (sincronizada automaticamente)"})
+        _, c = self.req("POST", "/calendars", {"summary": name, "timeZone": LOCAL_TZ, "description": want})
         self.cal = c["id"]
-        tmp = self.idfile.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"id": self.cal, "name": name}))
-        os.replace(tmp, self.idfile)
+        self._save_info({"id": self.cal, "name": name, "description": want})
         print(f"created Google calendar {name!r}")
 
     def our_hrefs(self):
@@ -1341,7 +1354,8 @@ def all_people(include_disabled=False):
     for k, c in (CFG.get("people") or {}).items():
         if include_disabled or c.get("enabled", True):
             out.append(dict(key=k, name=c.get("name", k), emp=c["employee"], own=False, notify=False,
-                            sink=c.get("sink", "google"), calendar=c.get("calendar"), email=c.get("email"), state=STATE_DIR / "people" / k,
+                            sink=c.get("sink", "google"), calendar=c.get("calendar"), email=c.get("email"), digest=c.get("digest", False),
+                            onboard_priority=c.get("onboard_priority", 100), state=STATE_DIR / "people" / k,
                             projection=c.get("projection"),    # their own team's rotation, if given
                             projection_off_only=c.get("projection_off_only", False)))
     return out
@@ -1472,6 +1486,7 @@ def cmd_sync(full=False, dry=False, person=None):
 # what changed in their roster since the previous email - net: a shift changed and changed back
 # in between is not there (user 2026-12-24). Read from the state the syncs keep (no SkyRoster or
 # calendar calls), against a snapshot taken at the previous email (people/KEY/digest.json).
+# Sent only to people with "digest": true (and an "email") in the private config.
 # Sent from the Google account that shares the calendars, Gmail API with send-only scope
 # (`skyroster gmail-login`, its own token). No address or no sign-in yet: the email goes to the
 # journal instead. In Portuguese, like the roster notifications.
@@ -1555,9 +1570,10 @@ def cmd_digest(dry=False, only=None):
                               *([f"Alterações na escala desde {pt_day(time.strftime('%Y%m%d', t))} às {time.strftime('%H:%M', t)}:", "", *lines, ""] if lines else []),
                               *([*pub, ""] if pub else []),
                               f"Mensagem automática, uma vez por dia, só com o que mudou desde a anterior. O calendário {cal} já está atualizado."])
-            to = p.get("email")
+            # the address alone (also the calendar's "share with") doesn't switch the email on: "digest": true
+            to = p.get("email") if p.get("digest") else None
             if dry or not to:
-                print(f"--- {p['key']}: {'would email' if to else 'no address yet, not sent'}: {subject}\n{text}\n")
+                print(f"--- {p['key']}: {'would email' if to else 'daily email off'}: {subject}\n{text}\n")
             else:
                 try:
                     send_mail(to, subject, text)
@@ -1606,7 +1622,7 @@ if __name__ == "__main__":
         onboard = int(sys.argv[sys.argv.index("--onboard") + 1]) if "--onboard" in sys.argv else 0
         new = lambda p: not p["own"] and not (p["state"] / "events.json").exists()
         if onboard:
-            people = [p for p in people if new(p)][:onboard]
+            people = sorted((p for p in people if new(p)), key=lambda p: p.get("onboard_priority", 100))[:onboard]
             if not people:
                 sys.exit(0)                      # nobody waiting: no requests at all
             full = True

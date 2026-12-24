@@ -20,7 +20,7 @@
 #                               only calendars this app creates; token in the state dir)
 #   sudo skyroster gmail-login  once: Google sign-in for the colleagues' daily email (scope:
 #                               send only; its own token). Address: "email" per person, private config
-#   sudo skyroster sync --onboard 6   first fill of up to 6 newly enabled colleagues (hourly at :20)
+#   sudo skyroster sync --onboard 1   first fill of the next newly enabled colleague (every 6 h at :20)
 #   sudo skyroster digest --dry-run   the daily email as it would go out now (20:10, skyroster-digest)
 #   sudo systemctl start skyroster-sync-full   the nightly full run, now
 #   sudo systemctl start skyroster-sync ; journalctl -u skyroster-sync
@@ -55,9 +55,10 @@ let
     # 45 min nightly: a new colleague's first fill on Google (~500 events) took 19 min (2026-12-24)
     # the colleagues' daily email (user 2026-12-24: 20:00) - net changes since the previous one, read
     # from the state; 20:10 so the 20:00 sync has run (the lock makes it wait if it still runs)
-    # newly enabled colleagues: their first fill, 6 per hour (~5 min each, lock per person, so
-    # the runs above wait for one at most - hence their 20 min); nothing waiting = no requests
-    skyroster-onboard   = { what = "first fill of new colleagues";  cmd = "sync --onboard 6"; when = "*-*-* *:20:00";      timeout = "55min"; grace = "3"; };
+    # newly enabled colleagues: their first fill, ONE every 6 hours (user 2026-12-24: gentle on
+    # Google and SkyRoster; config "onboard_priority" = who goes first). ~5 min each, lock held, so
+    # the runs above may wait that long - hence their 20 min; nothing waiting = no requests
+    skyroster-onboard   = { what = "first fill of a new colleague"; cmd = "sync --onboard 1"; when = "*-*-* 00/6:20:00";   timeout = "30min"; grace = "3"; };
     skyroster-digest    = { what = "colleagues' daily email";       cmd = "digest";      when = "*-*-* 20:10:00";             timeout = "20min"; grace = "0"; };
   };
   login = pkgs.writeShellScriptBin "skyroster-login" ''
