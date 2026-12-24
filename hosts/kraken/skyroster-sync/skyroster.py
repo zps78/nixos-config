@@ -101,7 +101,7 @@ def load(missing_ok=False):
     if not SESSION.exists():
         if missing_ok:
             return None
-        raise LoginNeeded("SkyRoster sem sessão - iniciar sessão: sudo skyroster-login")
+        raise LoginNeeded("no session - run: sudo skyroster-login")
     return json.loads(SESSION.read_text())
 
 
@@ -153,7 +153,7 @@ def refresh():
                                     "refresh_token": s["refresh_token"]})
     except SystemExit as e:
         if "invalid_grant" in str(e):
-            raise LoginNeeded(f"sessão SkyRoster expirada ou revogada ({e}) - iniciar sessão de novo: sudo skyroster-login")
+            raise LoginNeeded(f"SkyRoster login expired or revoked ({e}) - log in again: sudo skyroster-login")
         raise
     return save(tok)
 
@@ -962,7 +962,7 @@ class GoogleCal:
 
     def __init__(self, person):
         if not GOOGLE_TOKEN.exists():
-            raise LoginNeeded("Google sem sessão - iniciar sessão: sudo skyroster google-login")
+            raise LoginNeeded("no Google sign-in - run: sudo skyroster google-login")
         c, t = google_client(), json.loads(GOOGLE_TOKEN.read_text())
         body = urllib.parse.urlencode({"client_id": c["client_id"], "client_secret": c["client_secret"],
                                        "refresh_token": t["refresh_token"], "grant_type": "refresh_token"}).encode()
@@ -971,7 +971,7 @@ class GoogleCal:
                 self.token = json.load(r)["access_token"]
         except urllib.error.HTTPError as e:
             if e.code in (400, 401):
-                raise LoginNeeded(f"sessão Google recusada (HTTP {e.code}) - iniciar sessão de novo: sudo skyroster google-login")
+                raise LoginNeeded(f"Google sign-in rejected (HTTP {e.code}) - log in again: sudo skyroster google-login")
             raise
         self.p, self.idfile, self.ids, self.colors = person, person["state"] / "google-calendar.json", {}, {}
         self.recoloured = set()            # events found in another colour than ours (put back)
@@ -1138,7 +1138,8 @@ def label(e, with_times=False):
     return f"{e['summary']} {e['start'][9:11]}:{e['start'][11:13]}-{e['end'][9:11]}:{e['end'][11:13]}"
 
 
-# alerts and emails are in Portuguese (user 2026-12-24); spelled out here, no locale in the service
+# roster notifications and emails are in Portuguese (user 2026-12-24) - system/failure messages stay
+# English; names spelled out here, no locale in the service
 PT_WDAY = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 PT_MON = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
 PT_MONTH = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro",
@@ -1457,7 +1458,7 @@ if __name__ == "__main__":
     elif cmd == "refresh":
         print(describe(refresh()))
     elif cmd == "sync":
-        # Login problems (LoginNeeded) fail the unit at once (-> alert "iniciar sessão"). Anything else
+        # Login problems (LoginNeeded) fail the unit at once (-> alert "log in again"). Anything else
         # (roster system/CDN/Nextcloud/DNS hiccups, empty roster) is retried by the next
         # hourly run and only fails the unit once it has lasted GRACE_H hours.
         # Each person has their own grace; one person failing never stops the others.
@@ -1502,11 +1503,11 @@ if __name__ == "__main__":
                     failing.write_text(str(since))
                 hours = (time.time() - since) / 3600
                 if hours >= GRACE_H:
-                    failures.append(f"{p['key']}: a falhar há {hours:.1f} h: {err!r}")
+                    failures.append(f"{p['key']}: failing for {hours:.1f} h: {err!r}")
                 else:
                     print(f"{p['key']}: sync failed ({err!r}); retrying next run - failing for {hours:.1f} h, alert after {GRACE_H:g} h")
         if failures:
-            raise SystemExit("sincronização a falhar - " + "; ".join(failures))
+            raise SystemExit("sync failing - " + "; ".join(failures))
     elif cmd == "google-login":   # once: Google sign-in for the colleagues' calendars
         cmd_google_login()
     elif cmd == "people":     # the team list, to pick colleagues for the config (name, short name, id)
