@@ -1301,7 +1301,7 @@ def sync_projection(dav, present, events, state=STATE_DIR, proj=None, fmt=None):
     tmp.write_text(json.dumps({**want, **({"_fmt": fmt} if fmt else {})}))
     os.replace(tmp, pf)
     if wrote or dropped:
-        print(f"projection: {len(want)} tentative days after {last_real} ({len(wrote)} written, {len(dropped)} now real)")
+        print(f"projection: {len(want)} tentative days after {last_real} ({len(wrote)} written, {len(dropped)} removed - now real or not shown)")
 
 
 def day_uid_date(uid):
@@ -1340,7 +1340,8 @@ def all_people(include_disabled=False):
         if include_disabled or c.get("enabled", True):
             out.append(dict(key=k, name=c.get("name", k), emp=c["employee"], own=False, notify=False,
                             sink=c.get("sink", "google"), calendar=c.get("calendar"), email=c.get("email"), state=STATE_DIR / "people" / k,
-                            projection=c.get("projection")))   # their own team's rotation, if given
+                            projection=c.get("projection"),    # their own team's rotation, if given
+                            projection_off_only=c.get("projection_off_only", False)))
     return out
 
 
@@ -1435,7 +1436,11 @@ def cmd_sync(full=False, dry=False, person=None):
             past["months"].add(d[:6])
     print(f"synced {p['name']} {start}..{end}: {len(new)} events ({len(wrote)} written, {len(gone)} deleted)")
     if p.get("projection"):                # each person's own rotation (their team), same rules: grey, tentative
-        sync_projection(dav, present, keep, state, p["projection"], None if p["sink"] == "nextcloud" else GFMT)
+        shown = p["projection"]
+        if p.get("projection_off_only"):   # only the projected days off on the calendar (asked for by the person,
+            # 2026-12-24); the full projection still feeds the published-month summary
+            shown = {**shown, "days": {d: c for d, c in (shown.get("days") or {}).items() if c not in PROJ_SHIFTS}}
+        sync_projection(dav, present, keep, state, shown, None if p["sink"] == "nextcloud" else GFMT)
     if getattr(dav, "recoloured", None):
         print(f"{len(dav.recoloured)} Google events had another colour - put back")
     if old is None or not p["notify"]:
