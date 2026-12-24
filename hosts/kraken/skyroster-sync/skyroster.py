@@ -1310,9 +1310,9 @@ def cmd_sync(full=False, dry=False, person=None):
         raise RuntimeError(f"unknown calendar type {p['sink']!r} for {p['key']}")
     dav.ensure_calendar()
     present = dav.our_hrefs()
-    for u in new:
-        if u in changed or u not in present or not dav.complete(u, new[u]):
-            dav.put_event(u, new[u])
+    wrote = [u for u in new if u in changed or u not in present or not dav.complete(u, new[u])]
+    for u in wrote:                      # changed, or missing on the calendar (or half of it on Google)
+        dav.put_event(u, new[u])
     for u in gone:
         dav.delete(u)
     # strays on the server we have no record of (e.g. state lost): day events in a covered month of the window
@@ -1342,7 +1342,7 @@ def cmd_sync(full=False, dry=False, person=None):
         else:
             past["added" if not e_old else "removed" if not e_new else "changed"] += 1
             past["months"].add(time.strftime("%b", time.strptime(d, "%Y%m%d")) + (f" {d[:4]}" if d[:4] != today8[:4] else ""))
-    print(f"synced {p['name']} {start}..{end}: {len(new)} events ({len(changed)} written, {len(gone)} deleted)")
+    print(f"synced {p['name']} {start}..{end}: {len(new)} events ({len(wrote)} written, {len(gone)} deleted)")
     if p.get("projection"):                # each person's own rotation (their team), same rules: grey, tentative
         sync_projection(dav, present, keep, state, p["projection"], None if p["sink"] == "nextcloud" else GFMT)
     if old is None or not p["notify"]:
