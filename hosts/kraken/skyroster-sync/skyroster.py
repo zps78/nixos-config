@@ -1139,6 +1139,31 @@ def day_of(e):
     return time.strftime("%a %d %b", time.strptime(s, "%Y%m%d"))
 
 
+def published_summary(fresh, proj, announced=()):
+    """A month SkyRoster has just published, against the grey projection (user 2026-12-24: one
+    line per month, then only the days that differ - not every day as "added").
+    fresh = {YYYYMMDD: summary} of the newly published days, proj = {YYYYMMDD: projected code}.
+    The projection only knows the rotation (M/T/N), so M06 on a projected M day is as projected.
+    -> (["Feb 2027", ...], lines)"""
+    family = lambda c: c[0] if re.fullmatch(r"[MTN]\d\d", c) else c
+    names, lines = [], []
+    for m in sorted({d[:6] for d in fresh}):
+        days = sorted(d for d in fresh if d[:6] == m)
+        diff = []
+        for d in days:
+            got, code = fresh[d].split(" ")[0], proj.get(d)
+            want = PROJ_SHIFTS[code][0] if code in PROJ_SHIFTS else code
+            if not want or (code in PROJ_SHIFTS and family(got) != code) or (code not in PROJ_SHIFTS and want != got):
+                when = time.strftime("%a %d %b", time.strptime(d, "%Y%m%d"))
+                diff.append(f"{when}: {'projected ' + want if want else 'not projected'} → {fresh[d]}")
+        name = time.strftime("%b %Y", time.strptime(m + "01", "%Y%m%d"))
+        names.append(name)
+        head = f"{name} published" + (f" ({len(days)} more days)" if m in announced else "")
+        lines.append(f"{head}: as projected" if not diff else f"{head}: {len(diff)} of {len(days)} days differ from the projection")
+        lines += diff
+    return names, lines
+
+
 def months(frm, to):
     """[(first, last)] day strings per calendar month covering frm..to."""
     y, m = int(frm[:4]), int(frm[5:7])
@@ -1349,19 +1374,30 @@ def cmd_sync(full=False, dry=False, person=None):
         if d and s8 <= d <= e8 and d[:6] in covered:
             dav.delete(u)
 
+    # a month SkyRoster has just published: its days arrive as new events after the last day we had.
+    # With a projection to compare against, they become one summary instead of a line per day.
+    proj_days = (p.get("projection") or {}).get("days") or {}
+    old_last = max((day_uid_date(u) for u in allold if u.startswith("skyroster-day-")), default=None)
+    today8 = time.strftime("%Y%m%d", time.localtime(now))
+    fresh = {} if not (old and old_last and proj_days) else {
+        day_uid_date(u): u for u in changed
+        if u.startswith("skyroster-day-") and u not in allold and day_uid_date(u) > max(old_last, today8)}
+    announced = set((old or {}).get("announced", []))
+
     keep = {u: e for u, e in allold.items() if u not in gone}
     keep.update(new)
     tmp = state_file.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"events": keep, "updated": int(now)}))
+    tmp.write_text(json.dumps({"events": keep, "updated": int(now),
+                               "announced": sorted(m for m in announced | {d[:6] for d in fresh} if m >= s8[:6])}))
     os.replace(tmp, state_file)
 
     # alerts - never on the very first run, never for description/location-only changes
-    today8 = time.strftime("%Y%m%d", time.localtime(now))
+    fresh_uids = set(fresh.values())
     when = lambda e: e and (e["summary"], e["start"], e["end"], e["allday"])
     future, past = [], {"added": 0, "changed": 0, "removed": 0, "months": set()}
     for u in sorted(set(changed) | set(gone), key=lambda u: (new.get(u) or oldev.get(u))["start"]):
         e_new, e_old = new.get(u), oldev.get(u)
-        if when(e_new) == when(e_old):
+        if when(e_new) == when(e_old) or u in fresh_uids:     # published days: in the month summary
             continue
         d = (e_new or e_old)["start"][:8]
         if d >= today8:
@@ -1377,6 +1413,10 @@ def cmd_sync(full=False, dry=False, person=None):
         print(f"{len(dav.recoloured)} Google events had another colour - put back")
     if old is None or not p["notify"]:
         return
+    if fresh:
+        names, lines = published_summary({d: new[u]["summary"] for d, u in fresh.items()}, proj_days, announced)
+        ntfy(f"Roster published ({', '.join(names)})", "\n".join(lines), "low" if full else "default")
+        print("\n".join(lines))
     if future:
         if full:
             ntfy(f"Roster changed ({len(future)}, found overnight)", "\n".join(future), "low")
