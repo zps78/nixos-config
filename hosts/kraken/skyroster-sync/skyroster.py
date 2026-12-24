@@ -327,7 +327,7 @@ class Extras:
         team-wide lists for that window (filtered to emp); no personal duty list."""
         self.codes, self.work, self.ext, self.duty, self.holidays = {}, {}, {}, {}, set()
         self.off_types, self.work_by_date, self.type_names, self.trades = set(), {}, {}, {}
-        self.type_colors, self.night_types = {}, set()
+        self.type_colors = {}
         self.emp, self.team = emp, team
         if not load:
             return
@@ -349,8 +349,6 @@ class Extras:
                 self.off_types.add(t["id"].upper())
             if t.get("backgroundColor"):
                 self.type_colors[t["id"].upper()] = t["backgroundColor"]
-            if t.get("night"):
-                self.night_types.add(t["id"].upper())
         for w in self._get("work", lambda r: r.get("result", [])):
             if (w.get("requestStatus") or w.get("status")) != "APPROVED":
                 continue
@@ -445,15 +443,21 @@ def pay(bwh, ot):
     return " + ".join(f"{k} {h:g}h" for k, h in (("BHT", bwh), ("TS", ot)) if h)
 
 
-# Event colours = SkyRoster's own (its team calendar): each shift, day off, leave and duty in its
-# type's colour from the type lists (a type SkyRoster recolours follows by itself), except shifts
-# worked through a work request, which SkyRoster paints by who pays them: any TS (overtime, also
-# partly BHT or an A/P paid as TS) = yellow > BHT only = red. Trades keep the shift's colour (the
-# description says Troca), duties keep their type's colour (the description says TS/BHT).
+# The plain rotation shifts (M06, T14, N22...): SkyRoster names them "Manhã|Tarde|Noite hh_mm ..."
+# (CFG "plain_types": a regex on the type name). Training, simulator, DCS, HR... don't match.
+PLAIN_TYPES = re.compile(CFG.get("plain_types", r"(Manhã|Tarde|Noite)( \d)? \d\d_\d\d"))
+
+# Event colours = SkyRoster's own (its team calendar): each day off, leave, duty and non-rotation
+# shift in its type's colour from the type lists (a type SkyRoster recolours follows by itself);
+# the rotation shifts all in one colour - SkyRoster's night teal (user 2026-12-24: one colour for
+# regular work, SkyRoster shades M/T/N apart) - and shifts worked through a work request painted
+# by who pays them, as SkyRoster does: any TS (overtime, also partly BHT or an A/P paid as TS) =
+# yellow > BHT only = red. Trades keep the shift's colour (the description says Troca), duties
+# keep their type's colour (the description says TS/BHT).
 # Events carry the hex as SkyRoster has it plus a class (cls); each calendar converts: Nextcloud
 # to the nearest CSS3 name, Google by class or its nearest palette colour (GoogleCal.color).
-# CFG["colors"] overrides TS / BHT / projection; CFG["css_colors"] ({"#hex": "name"}) a Nextcloud match.
-COLORS = {"TS": "yellow", "BHT": "red", "projection": "gray", **CFG.get("colors", {})}
+# CFG["colors"] overrides TS / BHT / rotation / projection; CFG["css_colors"] ({"#hex": "name"}) a Nextcloud match.
+COLORS = {"TS": "yellow", "BHT": "red", "rotation": "#004454", "projection": "gray", **CFG.get("colors", {})}
 
 
 def work_color(splits):
@@ -466,9 +470,11 @@ def work_color(splits):
 
 
 def type_color(sh, cls):
-    """(colour, class) of a roster day's shift type; night shifts get their own class (Google)."""
+    """(colour, class) of a roster day's shift type; rotation shifts share one colour."""
     tid = (sh.get("shiftTypeId") or "").upper()
-    return X.type_colors.get(tid), ("night" if cls == "shift" and tid in X.night_types else cls)
+    if cls == "shift" and PLAIN_TYPES.match(X.type_names.get(tid) or ""):
+        return COLORS["rotation"], "rotation"
+    return X.type_colors.get(tid), cls
 
 
 # CSS3 colour names (what DAVx5/Android and Nextcloud understand in COLOR) for the nearest match
@@ -524,10 +530,9 @@ def nearest(c, palette):
     return min(palette, key=lambda k: sum((p - q) ** 2 for p, q in zip(a, _lab(_rgb(palette[k])))))
 
 
-# Ties broken by eye: SkyRoster's morning teal is equally far from lightslategray, slategray and
-# cadetblue - cadetblue is the one that still reads as teal (the others as grey, like rest days);
-# the darker M08 08-14 would land on darkslategray like the nights - teal keeps it apart.
-CSS_FIX = {"#4e889b": "cadetblue", "#1a566a": "teal", **{k.lower(): v for k, v in CFG.get("css_colors", {}).items()}}
+# A match picked by eye where the nearest name looks wrong (none needed since the rotation shifts
+# share one colour): CFG "css_colors" {"#hex": "name"}.
+CSS_FIX = {k.lower(): v for k, v in CFG.get("css_colors", {}).items()}
 
 
 def css_color(c):
@@ -586,9 +591,8 @@ def traded(code, swapped):
 
 # Descriptions: first what we put together from SkyRoster's data (TS/BHT hours, Troca com ...,
 # A/P), then on its own line the type's name as SkyRoster has it ("Descanso Semanal",
-# "742 - Férias Operacionais", "Manhã Formação") - except the plain rotation shifts, whose name
-# only repeats code and times (CFG "plain_types": a regex on the name, default below).
-PLAIN_TYPES = re.compile(CFG.get("plain_types", r"(Manhã|Tarde|Noite)( \d)? \d\d_\d\d"))
+# "742 - Férias Operacionais", "Manhã Formação") - except the plain rotation shifts (PLAIN_TYPES),
+# whose name only repeats code and times.
 
 
 def with_name(ours, name, code=None):
@@ -861,13 +865,13 @@ class CalDAV:
 
 GOOGLE_SCOPE = "https://www.googleapis.com/auth/calendar.app.created"
 GOOGLE_TOKEN = STATE_DIR / "google-token.json"
-# Google has 11 event colours (ids "1".."11", hex as its UI shows them). SkyRoster's teal shifts
-# would all land on Graphite, so classes first: TS Banana, BHT Tomato, shifts Peacock, night shifts
-# Blueberry, projection Graphite; anything else (leave, duties, days off) its nearest colour, and
-# none (the calendar's own) when SkyRoster's is a grey (rest days).
+# Google has 11 event colours (ids "1".."11", hex as its UI shows them). SkyRoster's night teal
+# would land on Graphite, so classes first: TS Banana, BHT Tomato, rotation shifts Blueberry,
+# projection Graphite; anything else (other shifts, leave, duties, days off) its nearest colour,
+# and none (the calendar's own) when SkyRoster's is a grey (rest days).
 GPALETTE = {"1": "#7986cb", "2": "#33b679", "3": "#8e24aa", "4": "#e67c73", "5": "#f6bf26", "6": "#f4511e",
             "7": "#039be5", "8": "#616161", "9": "#3f51b5", "10": "#0b8043", "11": "#d50000"}
-GCLASS = {"ts": "5", "bht": "11", "shift": "7", "night": "9", "proj": "8"}
+GCLASS = {"ts": "5", "bht": "11", "rotation": "9", "proj": "8"}
 # Google shows event colours to the owner and to people who may "make changes to events"; with
 # "see all event details" only the calendar colour. Colleagues get edit access (2026-12-23), so no
 # title markers by default; CFG "google_markers" ({"ts": "🟡", ...} by class) would add them again.
