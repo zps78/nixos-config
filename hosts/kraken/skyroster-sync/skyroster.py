@@ -93,11 +93,15 @@ def save(tok):
     return sess
 
 
+class LoginNeeded(SystemExit):
+    """a sign-in (SkyRoster or Google) is missing or no longer valid: the unit fails at once"""
+
+
 def load(missing_ok=False):
     if not SESSION.exists():
         if missing_ok:
             return None
-        raise SystemExit("no session - run: skyroster login")
+        raise LoginNeeded("SkyRoster sem sessão - iniciar sessão: sudo skyroster-login")
     return json.loads(SESSION.read_text())
 
 
@@ -149,7 +153,7 @@ def refresh():
                                     "refresh_token": s["refresh_token"]})
     except SystemExit as e:
         if "invalid_grant" in str(e):
-            raise SystemExit(f"SkyRoster login expired or revoked ({e}) - log in again: sudo skyroster-login")
+            raise LoginNeeded(f"sessão SkyRoster expirada ou revogada ({e}) - iniciar sessão de novo: sudo skyroster-login")
         raise
     return save(tok)
 
@@ -958,7 +962,7 @@ class GoogleCal:
 
     def __init__(self, person):
         if not GOOGLE_TOKEN.exists():
-            raise SystemExit("no Google sign-in - run: sudo skyroster google-login")
+            raise LoginNeeded("Google sem sessão - iniciar sessão: sudo skyroster google-login")
         c, t = google_client(), json.loads(GOOGLE_TOKEN.read_text())
         body = urllib.parse.urlencode({"client_id": c["client_id"], "client_secret": c["client_secret"],
                                        "refresh_token": t["refresh_token"], "grant_type": "refresh_token"}).encode()
@@ -967,7 +971,7 @@ class GoogleCal:
                 self.token = json.load(r)["access_token"]
         except urllib.error.HTTPError as e:
             if e.code in (400, 401):
-                raise SystemExit(f"Google sign-in rejected (HTTP {e.code}) - log in again: sudo skyroster google-login")
+                raise LoginNeeded(f"sessão Google recusada (HTTP {e.code}) - iniciar sessão de novo: sudo skyroster google-login")
             raise
         self.p, self.idfile, self.ids, self.colors = person, person["state"] / "google-calendar.json", {}, {}
         self.recoloured = set()            # events found in another colour than ours (put back)
@@ -1134,9 +1138,21 @@ def label(e, with_times=False):
     return f"{e['summary']} {e['start'][9:11]}:{e['start'][11:13]}-{e['end'][9:11]}:{e['end'][11:13]}"
 
 
+# alerts and emails are in Portuguese (user 2026-12-24); spelled out here, no locale in the service
+PT_WDAY = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
+PT_MON = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+PT_MONTH = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro",
+            "outubro", "novembro", "dezembro"]
+
+
+def pt_day(d8):
+    """'20261224' -> 'Qui 24 dez'"""
+    t = time.strptime(d8, "%Y%m%d")
+    return f"{PT_WDAY[t.tm_wday]} {t.tm_mday:02d} {PT_MON[t.tm_mon - 1]}"
+
+
 def day_of(e):
-    s = e["start"][:8]
-    return time.strftime("%a %d %b", time.strptime(s, "%Y%m%d"))
+    return pt_day(e["start"][:8])
 
 
 def published_summary(fresh, proj, announced=()):
@@ -1144,7 +1160,7 @@ def published_summary(fresh, proj, announced=()):
     line per month, then only the days that differ - not every day as "added").
     fresh = {YYYYMMDD: summary} of the newly published days, proj = {YYYYMMDD: projected code}.
     The projection only knows the rotation (M/T/N), so M06 on a projected M day is as projected.
-    -> (["Feb 2027", ...], lines)"""
+    -> (["fevereiro 2027", ...], lines)"""
     family = lambda c: c[0] if re.fullmatch(r"[MTN]\d\d", c) else c
     names, lines = [], []
     for m in sorted({d[:6] for d in fresh}):
@@ -1154,12 +1170,12 @@ def published_summary(fresh, proj, announced=()):
             got, code = fresh[d].split(" ")[0], proj.get(d)
             want = PROJ_SHIFTS[code][0] if code in PROJ_SHIFTS else code
             if not want or (code in PROJ_SHIFTS and family(got) != code) or (code not in PROJ_SHIFTS and want != got):
-                when = time.strftime("%a %d %b", time.strptime(d, "%Y%m%d"))
-                diff.append(f"{when}: {'projected ' + want if want else 'not projected'} → {fresh[d]}")
-        name = time.strftime("%b %Y", time.strptime(m + "01", "%Y%m%d"))
+                diff.append(f"{pt_day(d)}: {'previsto ' + want if want else 'sem previsão'} → {fresh[d]}")
+        name = f"{PT_MONTH[int(m[4:]) - 1]} {m[:4]}"
         names.append(name)
-        head = f"{name} published" + (f" ({len(days)} more days)" if m in announced else "")
-        lines.append(f"{head}: as projected" if not diff else f"{head}: {len(diff)} of {len(days)} days differ from the projection")
+        head = name.capitalize() + (f" (mais {len(days)} dia{'s' if len(days) != 1 else ''})" if m in announced else "")
+        lines.append(f"{head}: igual ao previsto" if not diff else
+                     f"{head}: {len(diff)} de {len(days)} dias diferentes do previsto")
         lines += diff
     return names, lines
 
@@ -1405,7 +1421,7 @@ def cmd_sync(full=False, dry=False, person=None):
             future.append(f"{day_of(e_new or e_old)}: {label(e_old, same)} → {label(e_new, same)}")
         else:
             past["added" if not e_old else "removed" if not e_new else "changed"] += 1
-            past["months"].add(time.strftime("%b", time.strptime(d, "%Y%m%d")) + (f" {d[:4]}" if d[:4] != today8[:4] else ""))
+            past["months"].add(d[:6])
     print(f"synced {p['name']} {start}..{end}: {len(new)} events ({len(wrote)} written, {len(gone)} deleted)")
     if p.get("projection"):                # each person's own rotation (their team), same rules: grey, tentative
         sync_projection(dav, present, keep, state, p["projection"], None if p["sink"] == "nextcloud" else GFMT)
@@ -1415,19 +1431,20 @@ def cmd_sync(full=False, dry=False, person=None):
         return
     if fresh:
         names, lines = published_summary({d: new[u]["summary"] for d, u in fresh.items()}, proj_days, announced)
-        ntfy(f"Roster published ({', '.join(names)})", "\n".join(lines), "low" if full else "default")
+        ntfy(f"Escala publicada ({', '.join(names)})", "\n".join(lines), "low" if full else "default")
         print("\n".join(lines))
     if future:
         if full:
-            ntfy(f"Roster changed ({len(future)}, found overnight)", "\n".join(future), "low")
+            ntfy(f"Escala alterada ({len(future)}, detetado esta noite)", "\n".join(future), "low")
         else:
-            ntfy(f"Roster changed ({len(future)})", "\n".join(future))
+            ntfy(f"Escala alterada ({len(future)})", "\n".join(future))
         print("\n".join(future))
     if full and (past["added"] or past["changed"] or past["removed"]):
-        parts = [f"{past[k]} {k}" for k in ("added", "changed", "removed") if past[k]]
-        ms = sorted(past["months"], key=lambda m: time.strptime(m.split()[0] + (" " + m.split()[1] if " " in m else " " + today8[:4]), "%b %Y"))
+        pt = {"added": "adicionados", "changed": "alterados", "removed": "removidos"}
+        parts = [f"{pt[k]}: {past[k]}" for k in ("added", "changed", "removed") if past[k]]
+        ms = [PT_MON[int(m[4:]) - 1] + (f" {m[:4]}" if m[:4] != today8[:4] else "") for m in sorted(past["months"])]
         msg = f"{', '.join(parts)} ({', '.join(ms)})"
-        ntfy("Past roster updated", msg, "min")
+        ntfy("Escala passada atualizada", msg, "min")
         print("past:", msg)
 
 
@@ -1440,7 +1457,7 @@ if __name__ == "__main__":
     elif cmd == "refresh":
         print(describe(refresh()))
     elif cmd == "sync":
-        # Login problems fail the unit at once (-> alert "log in again"). Anything else
+        # Login problems (LoginNeeded) fail the unit at once (-> alert "iniciar sessão"). Anything else
         # (roster system/CDN/Nextcloud/DNS hiccups, empty roster) is retried by the next
         # hourly run and only fails the unit once it has lasted GRACE_H hours.
         # Each person has their own grace; one person failing never stops the others.
@@ -1467,9 +1484,9 @@ if __name__ == "__main__":
             try:
                 cmd_sync(full=full, dry=dry, person=p)
                 failing.unlink(missing_ok=True)
+            except LoginNeeded:
+                raise
             except SystemExit as e:
-                if "log in again" in str(e) or "no session" in str(e):
-                    raise
                 err = e
             except Exception as e:
                 err = e
@@ -1485,11 +1502,11 @@ if __name__ == "__main__":
                     failing.write_text(str(since))
                 hours = (time.time() - since) / 3600
                 if hours >= GRACE_H:
-                    failures.append(f"{p['key']}: failing for {hours:.1f} h: {err!r}")
+                    failures.append(f"{p['key']}: a falhar há {hours:.1f} h: {err!r}")
                 else:
                     print(f"{p['key']}: sync failed ({err!r}); retrying next run - failing for {hours:.1f} h, alert after {GRACE_H:g} h")
         if failures:
-            raise SystemExit("sync failing - " + "; ".join(failures))
+            raise SystemExit("sincronização a falhar - " + "; ".join(failures))
     elif cmd == "google-login":   # once: Google sign-in for the colleagues' calendars
         cmd_google_login()
     elif cmd == "people":     # the team list, to pick colleagues for the config (name, short name, id)
