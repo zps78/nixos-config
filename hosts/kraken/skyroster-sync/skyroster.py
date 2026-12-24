@@ -452,12 +452,13 @@ PLAIN_TYPES = re.compile(CFG.get("plain_types", r"(Manhã|Tarde|Noite)( \d)? \d\
 # the rotation shifts all in one colour - SkyRoster's night teal (user 2026-12-24: one colour for
 # regular work, SkyRoster shades M/T/N apart) - and shifts worked through a work request painted
 # by who pays them, as SkyRoster does: any TS (overtime, also partly BHT or an A/P paid as TS) =
-# yellow > BHT only = red. Trades keep the shift's colour (the description says Troca), duties
+# yellow > BHT only = red > a shift on an observed holiday = peach (sandybrown; user 2026-12-24).
+# Trades keep the shift's colour (the description says Troca), duties
 # keep their type's colour (the description says TS/BHT).
 # Events carry the hex as SkyRoster has it plus a class (cls); each calendar converts: Nextcloud
 # to the nearest CSS3 name, Google by class or its nearest palette colour (GoogleCal.color).
-# CFG["colors"] overrides TS / BHT / rotation / projection; CFG["css_colors"] ({"#hex": "name"}) a Nextcloud match.
-COLORS = {"TS": "yellow", "BHT": "red", "rotation": "#004454", "projection": "gray", **CFG.get("colors", {})}
+# CFG["colors"] overrides TS / BHT / holiday / rotation / projection; CFG["css_colors"] ({"#hex": "name"}) a Nextcloud match.
+COLORS = {"TS": "yellow", "BHT": "red", "holiday": "sandybrown", "rotation": "#004454", "projection": "gray", **CFG.get("colors", {})}
 
 
 def work_color(splits):
@@ -643,13 +644,21 @@ def shift_events(days):
             if split and any(split):
                 tags.append(pay(*split))      # no hours found: no tag - only what SkyRoster states
             splits.append(split or (0, 0))
+        # Working on an observed holiday: paid for the shift's own working time as SkyRoster states
+        # it (workMinutes), on the day SkyRoster files it - a night shift wholly on the day it ends
+        # (N22 31 Dec -> 1 Jan = 10 h on 1 Jan; user 2026-12-24: that is how it is paid). A shift
+        # that is itself TS/BHT is paid only as that, so no Feriado tag then.
+        holiday = sh["date"][:10] in X.holidays
+        if holiday and not any(any(s) for s in splits):
+            mins = sh.get("workMinutes")
+            tags.insert(0, f"Feriado {mins / 60:g}h" if mins else "Feriado")
         if sh.get("swapped"):
             tags += trade_tags(sh["date"]) or ["Troca"]
         ext = X.ext.get((sh.get("id") or "").upper()) or X.ext.get(sh["startTime"][:16])
         if ext and any(ext):
             tags.append("A/P " + pay(*ext))   # antecipação/prolongamento (shift extension)
             splits.append(ext)
-        color, cls = work_color(splits) or type_color(sh, "shift")
+        color, cls = work_color(splits) or ((COLORS["holiday"], "holiday") if holiday else type_color(sh, "shift"))
         ev[uid] = dict(summary=traded(code, sh.get("swapped")), start=hms(sh["startTime"]), end=hms(sh["endTime"]), allday=False,
                        desc=with_name(" · ".join(tags), type_name(sh), code),   # TS/BHT, troca, A/P, then the type's name
                        transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"),   # workplace: working shifts only
@@ -866,12 +875,12 @@ class CalDAV:
 GOOGLE_SCOPE = "https://www.googleapis.com/auth/calendar.app.created"
 GOOGLE_TOKEN = STATE_DIR / "google-token.json"
 # Google has 11 event colours (ids "1".."11", hex as its UI shows them). SkyRoster's night teal
-# would land on Graphite, so classes first: TS Banana, BHT Tomato, rotation shifts Blueberry,
+# would land on Graphite, so classes first: TS Banana, BHT Tomato, holiday Flamingo, rotation Blueberry,
 # projection Graphite; anything else (other shifts, leave, duties, days off) its nearest colour,
 # and none (the calendar's own) when SkyRoster's is a grey (rest days).
 GPALETTE = {"1": "#7986cb", "2": "#33b679", "3": "#8e24aa", "4": "#e67c73", "5": "#f6bf26", "6": "#f4511e",
             "7": "#039be5", "8": "#616161", "9": "#3f51b5", "10": "#0b8043", "11": "#d50000"}
-GCLASS = {"ts": "5", "bht": "11", "rotation": "9", "proj": "8"}
+GCLASS = {"ts": "5", "bht": "11", "holiday": "4", "rotation": "9", "proj": "8"}
 # Google shows event colours to the owner and to people who may "make changes to events"; with
 # "see all event details" only the calendar colour. Colleagues get edit access (2026-12-23), so no
 # title markers by default; CFG "google_markers" ({"ts": "🟡", ...} by class) would add them again.
