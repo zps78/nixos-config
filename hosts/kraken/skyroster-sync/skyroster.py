@@ -975,7 +975,7 @@ class GoogleCal:
             when = {"start": {"dateTime": t(e["start"]), "timeZone": LOCAL_TZ},
                     "end": {"dateTime": t(e["end"]), "timeZone": LOCAL_TZ}}
         mark = GMARK.get(e.get("cls") or "")
-        col = self.color(e)
+        col = GoogleCal.color(e)
         return {"iCalUID": uid, "summary": f"{mark} {e['summary']}" if mark else e["summary"], **when,
                 "description": e.get("desc") or "", "location": e.get("loc") or "",
                 **({"colorId": col} if col else {}), "transparency": "transparent" if e["transp"] == "TRANSPARENT" else "opaque",
