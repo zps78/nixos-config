@@ -864,6 +864,9 @@ class CalDAV:
     def delete(self, uid):
         self.req("DELETE", self.cal + uid + ".ics", ok=(200, 204, 404))
 
+    def complete(self, uid, e):
+        return True
+
 
 # ---------------------------------------------------------------- Google Calendar (colleagues)
 # The same event dicts through the Calendar API (Google's CalDAV would drop the colours).
@@ -885,6 +888,10 @@ GCLASS = {"ts": "5", "bht": "11", "holiday": "4", "rotation": "9", "proj": "8"}
 # "see all event details" only the calendar colour. Colleagues get edit access (2026-12-23), so no
 # title markers by default; CFG "google_markers" ({"ts": "🟡", ...} by class) would add them again.
 GMARK = dict(CFG.get("google_markers", {}))
+# A timed event crossing midnight (night shifts: N22 22:00 -> 08:00) goes to Google as two events,
+# one up to midnight and one from it (user 2026-12-24: Google only - Nextcloud keeps one). The
+# second half's iCalUID is ours + GSPLIT; state, diffing and alerts still see one event.
+GSPLIT = "-after-midnight"
 GFMT = 4            # Google event format: bumping it rewrites every colleague event once (3 = markers, 4 = none)
 
 
@@ -991,10 +998,22 @@ class GoogleCal:
             for i in page.get("items", []):
                 if i.get("iCalUID"):
                     self.ids[i["iCalUID"]] = i["id"]
-                    out.add(i["iCalUID"])
+                    out.add(i["iCalUID"].removesuffix(GSPLIT))      # either half = the event is there
             if not page.get("nextPageToken"):
                 return out
             q["pageToken"] = page["nextPageToken"]
+
+    @staticmethod
+    def parts(uid, e):
+        """[(iCalUID, event)]: two halves split at midnight when a timed event runs into the next day."""
+        if not e["allday"]:
+            mid = time.strftime("%Y%m%dT000000", time.localtime(time.mktime(time.strptime(e["start"][:8] + " 12", "%Y%m%d %H")) + 86400))
+            if e["start"] < mid < e["end"] and e["end"][:8] == mid[:8]:
+                return [(uid, {**e, "end": mid}), (uid + GSPLIT, {**e, "start": mid})]
+        return [(uid, e)]
+
+    def complete(self, uid, e):
+        return all(u in self.ids for u, _ in self.parts(uid, e))
 
     @staticmethod
     def body(uid, e):
@@ -1025,6 +1044,13 @@ class GoogleCal:
         return nearest(e["color"], GPALETTE)
 
     def put_event(self, uid, e):
+        parts = self.parts(uid, e)
+        for u, pe in parts:
+            self._put(u, pe)
+        if len(parts) == 1:                    # no longer crossing midnight: drop a second half
+            self._delete(uid + GSPLIT)
+
+    def _put(self, uid, e):
         b = self.body(uid, e)
         eid = self.ids.get(uid)
         if eid:
@@ -1044,6 +1070,10 @@ class GoogleCal:
         time.sleep(0.1)                                    # gentle on the first full backfill
 
     def delete(self, uid):
+        self._delete(uid)
+        self._delete(uid + GSPLIT)
+
+    def _delete(self, uid):
         eid = self.ids.get(uid)
         if eid:
             self.req("DELETE", self.ev_path(eid), ok=(404, 410))
@@ -1181,7 +1211,7 @@ def sync_projection(dav, present, events, state=STATE_DIR, proj=None, fmt=None):
     pf = state / "projection.json"
     old = json.loads(pf.read_text()) if pf.exists() else {}
     stale = old.pop("_fmt", None) != fmt              # writer format changed: rewrite all once
-    wrote = [u for u, e in want.items() if stale or old.get(u) != e or u not in present]
+    wrote = [u for u, e in want.items() if stale or old.get(u) != e or u not in present or not dav.complete(u, e)]
     for u in wrote:
         dav.put_event(u, want[u])
     dropped = [u for u in present if u.startswith("skyroster-proj-") and u not in want]
@@ -1281,7 +1311,7 @@ def cmd_sync(full=False, dry=False, person=None):
     dav.ensure_calendar()
     present = dav.our_hrefs()
     for u in new:
-        if u in changed or u not in present:
+        if u in changed or u not in present or not dav.complete(u, new[u]):
             dav.put_event(u, new[u])
     for u in gone:
         dav.delete(u)
