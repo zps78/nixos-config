@@ -54,6 +54,13 @@ in
         ] ++ lib.optional niri noctaliaTheme;
       in {
         enable = true;
+        # Electron only finds the Secret Service on desktops it recognises
+        # (GNOME, KDE...); on niri it asks for "weaker encryption" instead.
+        # gnome-keyring runs on niri (modules/desktop/niri.nix). A flag, not
+        # argvSettings: VS Code writes its own keys into ~/.vscode/argv.json.
+        package = pkgs.vscode.override {
+          commandLineArgs = "--password-store=gnome-libsecret";
+        };
         profiles.default.extensions =
           (with pkgs.vscode-extensions; [
             enkia.tokyo-night
