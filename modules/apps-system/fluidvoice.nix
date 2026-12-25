@@ -55,6 +55,10 @@ let
 
   fluidvoice = pkgs.writeShellScriptBin "fluidvoice" ''
     export WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1
+    # Text 1.2x (= VS Code zoom level 1): the app has no zoom setting and its
+    # WebKit view takes no zoom from outside; GDK_DPI_SCALE grows its text
+    # (not spacing or icons). Kept if the user's environment already sets it.
+    export GDK_DPI_SCALE="''${GDK_DPI_SCALE:-1.2}"
     # `--`: appimage-run's getopts would take --toggle as its own option
     exec ${pkgs.appimage-run}/bin/appimage-run -w ${extracted} -- "$@"
   '';

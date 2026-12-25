@@ -36,6 +36,13 @@ in
   options.myApps.vscode.enable =
     lib.mkEnableOption "Visual Studio Code (Microsoft build, unfree)";
 
+  options.myApps.vscode.zoomLevel = lib.mkOption {
+    type = lib.types.nullOr lib.types.number;
+    default = null;
+    example = 1;
+    description = "window.zoomLevel written into settings.json on rebuild (each step is 1.2x; 1 = 120%). null leaves it alone.";
+  };
+
   config = lib.mkIf config.myApps.vscode.enable {
     programs.vscode =
       let
@@ -72,5 +79,26 @@ in
         ++ lib.optional config.myApps.claude-code.enable pkgs.vscode-extensions.anthropic.claude-code
         ++ customExtensions;
       };
+
+    # Zoom without owning settings.json: programs.vscode.userSettings would
+    # make the whole file read-only, so VS Code couldn't save any setting.
+    # This sets the one key in the live file and leaves the rest alone. jq
+    # can't parse JSON with comments - then it warns and skips. VS Code
+    # applies a changed value at once if it's open.
+    home.activation.vscodeZoomLevel = lib.mkIf (config.myApps.vscode.zoomLevel != null)
+      (lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        s="${config.xdg.configHome}/Code/User/settings.json"
+        run mkdir -p "$(dirname "$s")"
+        [ -e "$s" ] || run sh -c "echo {} > \"$s\""
+        if [ -L "$s" ]; then
+          warnEcho "vscodeZoomLevel: $s is a link (managed elsewhere), not touched"
+        elif new=$(${pkgs.jq}/bin/jq --indent 4 '.["window.zoomLevel"] = ${toString config.myApps.vscode.zoomLevel}' "$s"); then
+          if [ "$new" != "$(cat "$s")" ]; then
+            run sh -c 'printf "%s\n" "$1" > "$2"' _ "$new" "$s"
+          fi
+        else
+          warnEcho "vscodeZoomLevel: $s isn't plain JSON (comments?), window.zoomLevel not set"
+        fi
+      '');
   };
 }
