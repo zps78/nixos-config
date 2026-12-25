@@ -36,12 +36,12 @@
     freecad.mcp.enable                           = true;             # freecad-mcp, see modules/apps-user/freecad.nix for the manual Claude Desktop config step
     freecad.gpt4freecad.enable                   = true;             # GPT4FreeCAD addon, uses kraken's Strata (see modules/apps-user/freecad.nix)
     openscad.enable                              = false;            # 3D parametric model compiler
-    orca-slicer.enable                           = true;             # G-code generator for 3D printers
+    orca-slicer.enable                           = false;            # G-code generator for 3D printers
 
     # programming
     godot.enable                                 = false;            # Free and Open Source 2D and 3D game engine
     claude-code.enable                           = true;             # Claude Code CLI
-    vscodium.enable                              = false;            # VS Code without MS branding/telemetry/licensing
+    vscodium.enable                              = true;             # VS Code without MS branding/telemetry/licensing
     zed.enable                                   = true;             # High-performance, multiplayer code editor from the creators of Atom and Tree-sitter
 
     # office and productivity
@@ -53,7 +53,7 @@
     remmina.enable                               = true;             # Remote desktop client (RDP/VNC/SSH/SPICE)
     telegram.enable                              = true;             # Telegram Desktop messaging app
     thunderbird.enable                           = false;            # Full-featured e-mail client
-    winapps.enable                               = true;             # Seamless Windows apps (RDP into karma's Office VM)
+    winapps.enable                               = false;            # Seamless Windows apps (RDP into karma's Office VM)
 
     # trading (on every host that mounts the trading share)
     bookmap.enable                               = osConfig.myShares.nfs-trading.enable; # Order flow / market depth trading platform (native, FHS)
