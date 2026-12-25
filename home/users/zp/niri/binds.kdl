@@ -42,9 +42,10 @@ binds {
     // ThinkPad X12's Copilot key. wev shows it arrives as a
     // Super_L+Shift_L+XF86Assistant chord (hardware-level, not a real Shift
     // press), so the bind needs Mod+Shift to match, not bare XF86Assistant.
-    // TEMP: spawning ghostty instead of claude-desktop to isolate whether
-    // the key-combo match itself works before suspecting the app launch.
-    Mod+Shift+XF86Assistant hotkey-overlay-title="Open a Terminal (testing Copilot key)" { spawn "ghostty"; }
+    // FluidVoice dictation: start/stop recording, text is pasted where you
+    // type. `fluidvoice` exists only on kuro (hosts/kuro/configuration.nix);
+    // elsewhere this key does nothing.
+    Mod+Shift+XF86Assistant hotkey-overlay-title="Dictate: FluidVoice (Copilot key)" { spawn "fluidvoice" "--toggle"; }
 
     Mod+Alt+L hotkey-overlay-title="Lock the Screen: noctalia" { spawn "noctalia" "msg" "session" "lock"; }
 

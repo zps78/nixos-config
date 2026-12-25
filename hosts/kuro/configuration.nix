@@ -133,10 +133,29 @@
 # services.libinput.touchpad.naturalScrolling    = true;
 # services.libinput.mouse.naturalScrolling       = true;
 
+  # AppImages run like normal programs (binfmt hands them to appimage-run):
+  # FluidVoice's Linux beta (local dictation) ships only as an x86-64 AppImage
+  programs.appimage = {
+    enable                                       = true;
+    binfmt                                       = true;
+  };
+
   # System packages
-# environment.systemPackages                     = with pkgs; [
-#
-# ];
+  environment.systemPackages                     = [
+    # `fluidvoice [args]` = the newest ~/Applications/FluidVoice*.AppImage
+    # (downloaded by hand from fluidvoice.com/linux, closed beta binary), so
+    # the niri bind (Copilot key -> --toggle, home/users/zp/niri/binds.kdl)
+    # survives version bumps in the file name
+    (pkgs.writeShellScriptBin "fluidvoice" ''
+      app=$(ls -t "$HOME"/Applications/FluidVoice*.AppImage 2>/dev/null | head -1)
+      if [ -z "$app" ]; then
+        echo "no FluidVoice AppImage in ~/Applications" >&2
+        ${pkgs.libnotify}/bin/notify-send "FluidVoice" "No FluidVoice AppImage in ~/Applications"
+        exit 1
+      fi
+      exec ${pkgs.appimage-run}/bin/appimage-run "$app" "$@"
+    '')
+  ];
 
   # Intel AX211 Wi-Fi: the firmware crashed repeatedly (NMI_INTERRUPT_LMAC_FATAL,
   # 2026-11-26..12-01; a crash loop on 11-30 needed two reboots, once a
