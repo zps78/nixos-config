@@ -1,25 +1,31 @@
 # ../../modules/apps-system/fluidvoice.nix
 #
 # FluidVoice - local dictation (speech model on the machine, offline), Linux
-# early beta: a closed x86-64 AppImage downloaded by hand from
-# fluidvoice.com/linux (releases: github.com/altic-dev/FluidVoice-Desktop)
-# into each user's ~/Applications. Not in nixpkgs.
+# early beta: a closed x86-64 AppImage (releases:
+# github.com/altic-dev/FluidVoice-Desktop). Not in nixpkgs.
+#
+# The AppImage is the flake input `fluidvoice-appimage` (flake.nix): the
+# site's always-latest download link, pinned by flake.lock - `nix flake
+# update fluidvoice-appimage` (or a full `nix flake update`) brings in new
+# versions. Nothing to download or place by hand on any machine.
 #
 # What this adds:
-#  - AppImage support (binfmt hands AppImages to appimage-run)
-#  - `fluidvoice [args]`: runs the newest ~/Applications/FluidVoice*.AppImage
-#    as a native Wayland app (see below); niri binds call `fluidvoice --toggle`
-#    (zp: Copilot key, home/users/zp/niri/binds.kdl)
+#  - `fluidvoice [args]`: runs that AppImage as a native Wayland app (see
+#    below); niri binds call `fluidvoice --toggle` (zp: Copilot key and
+#    AltGr+Space, sc: AltGr+Space - home/users/*/niri/binds.kdl)
+#  - AppImage support (binfmt hands AppImages to appimage-run), for running
+#    other AppImages by hand
 #  - niri only: the RemoteDesktop portal from xdg-desktop-portal-luminous, so
 #    FluidVoice's automatic paste works (one-time permission dialog per app)
 # The overlay's niri window rule lives in dotfiles/niri/window-rules.kdl.
 #
 # Native Wayland: the AppImage's GTK hook forces GDK_BACKEND=x11, and through
 # xwayland-satellite the recording overlay has no transparency (black block +
-# frame). Each version is unpacked once into ~/.cache/fluidvoice-wayland/
-# <size-mtime> with that line switched to wayland. On Wayland it needs
-# WebKit's DMA-BUF renderer and compositing mode off - with DMA-BUF off alone
-# it died silently (tested on kuro 2026-12-25).
+# frame). The build unpacks the AppImage and switches that line to wayland -
+# if a new version's hook no longer has it, the build fails instead of
+# FluidVoice quietly going back to X11. On Wayland it needs WebKit's DMA-BUF
+# renderer and compositing mode off - with DMA-BUF off alone it died silently
+# (tested on kuro 2026-12-25).
 #
 # RemoteDesktop: on niri the default is xdg-desktop-portal-gnome's, which
 # needs GNOME's compositor (org.gnome.Mutter.RemoteDesktop - niri doesn't
@@ -29,37 +35,33 @@
 # its permission dialog). Everything else stays on gnome/gtk. Fallback if
 # luminous ever breaks: "none" there makes FluidVoice use niri's virtual
 # keyboard directly (also tested), at the cost of no RemoteDesktop portal.
-{ config, lib, pkgs, ... }:
+{ config, inputs, lib, pkgs, ... }:
 
 let
+  # Unpacked AppImage with the GTK hook switched to Wayland. Version unknown
+  # (the input is the always-latest link); the lock's narHash is the identity.
+  extracted = pkgs.appimageTools.extract {
+    pname = "fluidvoice";
+    version = "latest";
+    src = inputs.fluidvoice-appimage;
+    postExtract = ''
+      hook=$out/apprun-hooks/linuxdeploy-plugin-gtk.sh
+      chmod u+w $out/apprun-hooks "$hook"
+      grep -q '^export GDK_BACKEND=x11' "$hook" \
+        || { echo "fluidvoice: $hook no longer sets GDK_BACKEND=x11 - check the Wayland patch" >&2; exit 1; }
+      substituteInPlace "$hook" --replace-fail 'export GDK_BACKEND=x11' 'export GDK_BACKEND=wayland'
+    '';
+  };
+
   fluidvoice = pkgs.writeShellScriptBin "fluidvoice" ''
-    set -eu
-    app=$(ls -t "$HOME"/Applications/FluidVoice*.AppImage 2>/dev/null | head -1 || true)
-    if [ -z "$app" ]; then
-      echo "no FluidVoice AppImage in ~/Applications" >&2
-      ${pkgs.libnotify}/bin/notify-send "FluidVoice" "No FluidVoice AppImage in ~/Applications"
-      exit 1
-    fi
-    base="''${XDG_CACHE_HOME:-$HOME/.cache}/fluidvoice-wayland"
-    dir="$base/$(stat -c %s-%Y "$app")"
-    if [ ! -x "$dir/AppRun" ]; then
-      mkdir -p "$base"
-      rm -rf "$base"/*                         # older versions, half-done unpacks
-      ${pkgs.appimage-run}/bin/appimage-run -x "$dir.tmp" "$app" >/dev/null
-      chmod -R u+w "$dir.tmp"
-      hook="$dir.tmp/apprun-hooks/linuxdeploy-plugin-gtk.sh"
-      grep -q '^export GDK_BACKEND=x11' "$hook"   # layout changed? stop rather than run it unpatched
-      sed -i 's/^export GDK_BACKEND=x11/export GDK_BACKEND=wayland/' "$hook"
-      mv "$dir.tmp" "$dir"
-    fi
     export WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1
     # `--`: appimage-run's getopts would take --toggle as its own option
-    exec ${pkgs.appimage-run}/bin/appimage-run -w "$dir" -- "$@"
+    exec ${pkgs.appimage-run}/bin/appimage-run -w ${extracted} -- "$@"
   '';
 in
 {
   options.myFeatures.fluidvoice.enable =
-    lib.mkEnableOption "FluidVoice local dictation (AppImage beta, native Wayland launcher, luminous RemoteDesktop portal on niri)";
+    lib.mkEnableOption "FluidVoice local dictation (AppImage beta from the fluidvoice-appimage flake input, native Wayland launcher, luminous RemoteDesktop portal on niri)";
 
   config = lib.mkIf config.myFeatures.fluidvoice.enable (lib.mkMerge [
     {

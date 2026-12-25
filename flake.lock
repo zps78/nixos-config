@@ -94,6 +94,18 @@
         "type": "github"
       }
     },
+    "fluidvoice-appimage": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-rZ5SPTple7JZ6ufLmzs+NdiszFpJDcc4bHOp3BDjTi8=",
+        "type": "file",
+        "url": "https://fluidvoice.com/fluid/download/linux"
+      },
+      "original": {
+        "type": "file",
+        "url": "https://fluidvoice.com/fluid/download/linux"
+      }
+    },
     "freecad-mcp": {
       "flake": false,
       "locked": {
@@ -258,6 +270,7 @@
         "agenix": "agenix",
         "claude-desktop": "claude-desktop",
         "firefox-addons": "firefox-addons",
+        "fluidvoice-appimage": "fluidvoice-appimage",
         "freecad-mcp": "freecad-mcp",
         "gpt4freecad": "gpt4freecad",
         "home-manager": "home-manager",

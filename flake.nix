@@ -87,6 +87,18 @@
       url = "github:revhappy/GPT4FreeCAD";
       flake = false;
     };
+
+    # FluidVoice's Linux AppImage (closed beta, local dictation) - the site's
+    # download link always redirects to the newest release on
+    # github.com/altic-dev/FluidVoice-Desktop, so `nix flake update` (or
+    # `nix flake update fluidvoice-appimage`) picks up new versions and
+    # flake.lock pins the exact file. Used by modules/apps-system/fluidvoice.nix.
+    # If a new release is out but this lock is older, a machine without the
+    # file in its store can't fetch the locked one any more: update the input.
+    fluidvoice-appimage = {
+      url = "file+https://fluidvoice.com/fluid/download/linux";
+      flake = false;
+    };
   };
 
   outputs = inputs@{ nixpkgs, home-manager, noctalia, noctalia-greeter, agenix, ... }:
