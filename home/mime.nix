@@ -20,6 +20,7 @@ let
   nautilus = "org.gnome.Nautilus.desktop";
   darktable = "org.darktable.darktable.desktop";
   zed = "dev.zed.Zed.desktop";
+  vscode = "code.desktop";
   zen = "zen-beta.desktop";
   office = "onlyoffice-desktopeditors.desktop";
   mpv = "mpv.desktop";
@@ -32,6 +33,11 @@ let
   f3dOcct = "f3d-plugin-occt.desktop"; # step/brep/iges
 
   forEach = handler: types: lib.genAttrs types (_: handler);
+
+  textTypes = [
+    "text/plain" "text/markdown" "text/x-nix" "text/xml"
+    "application/toml" "application/vnd.kdl"
+  ];
 in
 {
   options.myApps.defaultBrowser = lib.mkOption {
@@ -94,10 +100,18 @@ in
 
       # ----- text / code -----
 
-      (lib.mkIf app.zed.enable (forEach zed [
-        "text/plain" "text/markdown" "text/x-nix" "text/xml"
-        "application/toml" "application/vnd.kdl"
-      ]))
+      # VS Code where it's enabled, else Zed (Zed stays an "Open With"
+      # entry, see associations.added below).
+      (let editor = if app.vscode.enable then vscode
+                    else if app.zed.enable then zed
+                    else null;
+      in lib.mkIf (editor != null) (forEach editor textTypes))
+
+      # vscode:// links (GitHub sign-in hands back through one). Zen passes
+      # them to the system default, so without this they went nowhere.
+      (lib.mkIf app.vscode.enable {
+        "x-scheme-handler/vscode" = "code-url-handler.desktop";
+      })
 
       # ----- web -----
       # myApps.defaultBrowser picks one explicitly. Left null, this falls
@@ -195,6 +209,7 @@ in
       (lib.mkIf app.pdfarranger.enable {
         "application/pdf" = [ "com.github.jeromerobert.pdfarranger.desktop" ];
       })
+      (lib.mkIf (app.vscode.enable && app.zed.enable) (forEach [ zed ] textTypes))
     ];
   };
 }
