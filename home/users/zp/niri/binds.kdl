@@ -50,6 +50,10 @@ binds {
     // type. `fluidvoice` exists where myFeatures.fluidvoice is on
     // (modules/apps-system/fluidvoice.nix); elsewhere this key does nothing.
     Mod+Shift+XF86TouchpadOff hotkey-overlay-title="Dictate: FluidVoice (Copilot key)" { spawn "fluidvoice" "--toggle"; }
+    // Second FluidVoice key, for keyboards without a Copilot key (kuro docked,
+    // kepler/krugerrand): AltGr = ISO_Level3_Shift (Right Alt in pt/gb);
+    // Space has a single level in pt, so AltGr+Space only ever typed a space.
+    ISO_Level3_Shift+Space hotkey-overlay-title="Dictate: FluidVoice (AltGr+Space)" { spawn "fluidvoice" "--toggle"; }
 
     Mod+Alt+L hotkey-overlay-title="Lock the Screen: noctalia" { spawn "noctalia" "msg" "session" "lock"; }
 

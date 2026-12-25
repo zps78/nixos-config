@@ -46,6 +46,13 @@ binds {
     // the key-combo match itself works before suspecting the app launch.
     Mod+Shift+XF86Assistant hotkey-overlay-title="Open a Terminal (testing Copilot key)" { spawn "ghostty"; }
 
+    // FluidVoice dictation: start/stop recording, text is pasted where you
+    // type. `fluidvoice` exists where myFeatures.fluidvoice is on
+    // (modules/apps-system/fluidvoice.nix); elsewhere this key does nothing.
+    // AltGr = ISO_Level3_Shift (Right Alt in pt); Space has a single level in
+    // pt, so AltGr+Space only ever typed a space.
+    ISO_Level3_Shift+Space hotkey-overlay-title="Dictate: FluidVoice (AltGr+Space)" { spawn "fluidvoice" "--toggle"; }
+
     Mod+Alt+L hotkey-overlay-title="Lock the Screen: noctalia" { spawn "noctalia" "msg" "session" "lock"; }
 
     // Use spawn-sh to run a shell command. Do this if you need pipes, multiple commands, etc.
