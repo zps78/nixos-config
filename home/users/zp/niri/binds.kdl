@@ -41,11 +41,15 @@ binds {
 
     // ThinkPad X12's Copilot key. wev shows it arrives as a
     // Super_L+Shift_L+XF86Assistant chord (hardware-level, not a real Shift
-    // press), so the bind needs Mod+Shift to match, not bare XF86Assistant.
+    // press): the key is F23 (<FK23>), whose xkb symbols are
+    // [ XF86TouchpadOff, XF86Assistant ] (level 2 = Shift+Super). niri
+    // matches binds on the level-1 keysym (like Mod+Shift+Slash, not
+    // Mod+Question), so the bind is Mod+Shift+XF86TouchpadOff - wev's
+    // XF86Assistant never matched.
     // FluidVoice dictation: start/stop recording, text is pasted where you
     // type. `fluidvoice` exists only on kuro (hosts/kuro/configuration.nix);
     // elsewhere this key does nothing.
-    Mod+Shift+XF86Assistant hotkey-overlay-title="Dictate: FluidVoice (Copilot key)" { spawn "fluidvoice" "--toggle"; }
+    Mod+Shift+XF86TouchpadOff hotkey-overlay-title="Dictate: FluidVoice (Copilot key)" { spawn "fluidvoice" "--toggle"; }
 
     Mod+Alt+L hotkey-overlay-title="Lock the Screen: noctalia" { spawn "noctalia" "msg" "session" "lock"; }
 
