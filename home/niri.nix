@@ -460,5 +460,11 @@ in
       url = "https://raw.githubusercontent.com/noctalia-dev/community-templates/75dfd0b449e11dc2d6cc1eca96ff4681d07d9c79/zen-browser/zen-userContent.css";
       hash = "sha256-dMlYPj9WgFZw64Bh0r7sE3n/StfMy8FCNhyQmZSG9BI=";
     };
+    # VS Code (NoctaliaTheme extension, see modules/apps-user/vscode.nix) -
+    # same repo and rev.
+    "noctalia/templates/vscode.json".source = pkgs.fetchurl {
+      url = "https://raw.githubusercontent.com/noctalia-dev/community-templates/75dfd0b449e11dc2d6cc1eca96ff4681d07d9c79/vscode/vscode.json";
+      hash = "sha256-+ttwrR5teOo4vIth6oumaC/zbCI8xWCYN7uilzAebC8=";
+    };
   };
 }

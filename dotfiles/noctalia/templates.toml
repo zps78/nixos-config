@@ -41,8 +41,8 @@ community_ids = [
 # userChrome.css, which Home Manager owns (read-only), so it failed on every
 # theme change. Same CSS is rendered by the zen_browser_* user templates
 # below instead; the @import lines are in home/niri.nix.
-# dropped: "discord" (not in config), "vscode" (using VSCodium; needs the
-# NoctaliaTheme extension installed to have any effect)
+# dropped: "discord" (not in config), "vscode" (its output paths assume a
+# writable marketplace install - the vscode_theme user template below instead)
 # dropped: "brave" (needs python3, not installed, plus a one-time manual
 # brave://extensions "load unpacked" step) and "chromium-based" (sets the
 # BrowserThemeColor managed policy, but that only seeds Chromium's own
@@ -80,3 +80,10 @@ output_path = "$XDG_CACHE_HOME/noctalia/zen-browser/zen-userContent.css"
 [theme.templates.user.f3d_color]
 input_path = "templates/f3d-color.json"
 output_path = "$XDG_CONFIG_HOME/f3d/config.d/90_color.json"
+
+# VS Code - the community "vscode" template (pinned in home/niri.nix),
+# rendered outside ~/.vscode: the NoctaliaTheme extension is a read-only
+# Home Manager install whose theme file links here (modules/apps-user/vscode.nix).
+[theme.templates.user.vscode_theme]
+input_path = "templates/vscode.json"
+output_path = "$XDG_CACHE_HOME/noctalia/vscode/NoctaliaTheme-color-theme.json"

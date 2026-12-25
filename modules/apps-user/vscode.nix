@@ -1,0 +1,66 @@
+# ../../modules/apps-user/vscode.nix
+{ config, pkgs, lib, osConfig, ... }:
+
+let
+  niri = osConfig.myDesktop.stack == "niri";
+
+  # Noctalia renders its "vscode" template here on every wallpaper/theme
+  # change (user template vscode_theme, dotfiles/noctalia/templates.toml).
+  noctaliaThemeFile = "${config.xdg.cacheHome}/noctalia/vscode/NoctaliaTheme-color-theme.json";
+
+  # The NoctaliaTheme extension (Open VSX) with its theme file swapped for a
+  # link to Noctalia's output. The community template writes straight into
+  # ~/.vscode/extensions/noctalia.noctaliatheme-0.0.5/, which doesn't exist
+  # when Home Manager installs the extension (read-only store copy under
+  # another folder name), so we render elsewhere and link to it. The
+  # extension sets "_watch": true, so VS Code reloads the theme when the
+  # file changes. Pick "NoctaliaTheme" once (Ctrl+K Ctrl+T). The template file
+  # itself is pinned in home/niri.nix.
+  noctaliaTheme = pkgs.vscode-utils.buildVscodeExtension {
+    pname = "noctaliatheme";
+    version = "0.0.5";
+    src = pkgs.fetchurl {
+      url = "https://open-vsx.org/api/Noctalia/noctaliatheme/0.0.5/file/Noctalia.noctaliatheme-0.0.5.vsix";
+      hash = "sha256-aTSk3yYkBw5GrD0CbRL2wo3SlBffzBTDe1pZoZa1URQ=";
+    };
+    vscodeExtPublisher = "Noctalia";
+    vscodeExtName = "noctaliatheme";
+    vscodeExtUniqueId = "noctalia.noctaliatheme";
+    postInstall = ''
+      ln -sf ${noctaliaThemeFile} \
+        "$out/$installPrefix/themes/NoctaliaTheme-color-theme.json"
+    '';
+  };
+in
+{
+  options.myApps.vscode.enable =
+    lib.mkEnableOption "Visual Studio Code (Microsoft build, unfree)";
+
+  config = lib.mkIf config.myApps.vscode.enable {
+    programs.vscode =
+      let
+        customExtensions = [
+          (pkgs.vscode-utils.buildVscodeExtension {
+            pname = "kdl";
+            version = "2.1.3";
+            src = pkgs.fetchurl {
+              url = "https://open-vsx.org/api/v1hz/kdl/2.1.3/file/v1hz.kdl-2.1.3.vsix";
+              hash = "sha256-i5J4hXU3cOnFiPS+LZ0fIwwQo7hV0dueF0cPXUv25z0=";
+            };
+            vscodeExtPublisher = "v1hz";
+            vscodeExtName = "kdl";
+            vscodeExtUniqueId = "v1hz.kdl";
+          })
+        ] ++ lib.optional niri noctaliaTheme;
+      in {
+        enable = true;
+        profiles.default.extensions =
+          (with pkgs.vscode-extensions; [
+            enkia.tokyo-night
+            esbenp.prettier-vscode
+            jeff-hykin.better-nix-syntax
+          ])
+        ++ customExtensions;
+      };
+  };
+}
