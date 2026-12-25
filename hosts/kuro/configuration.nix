@@ -145,15 +145,37 @@
     # `fluidvoice [args]` = the newest ~/Applications/FluidVoice*.AppImage
     # (downloaded by hand from fluidvoice.com/linux, closed beta binary), so
     # the niri bind (Copilot key -> --toggle, home/users/zp/niri/binds.kdl)
-    # survives version bumps in the file name
+    # survives version bumps in the file name.
+    # Run as a native Wayland app: the AppImage's GTK hook forces
+    # GDK_BACKEND=x11, and through xwayland-satellite the recording overlay
+    # has no transparency (black block + frame). Each version is unpacked
+    # once into ~/.cache/fluidvoice-wayland/<size-mtime> with that line
+    # switched to wayland. On Wayland it needs WebKit's DMA-BUF renderer and
+    # compositing mode off - with DMA-BUF off alone it died silently
+    # (tested 2026-12-25). The overlay's niri rule: dotfiles/niri/window-rules.kdl
     (pkgs.writeShellScriptBin "fluidvoice" ''
-      app=$(ls -t "$HOME"/Applications/FluidVoice*.AppImage 2>/dev/null | head -1)
+      set -eu
+      app=$(ls -t "$HOME"/Applications/FluidVoice*.AppImage 2>/dev/null | head -1 || true)
       if [ -z "$app" ]; then
         echo "no FluidVoice AppImage in ~/Applications" >&2
         ${pkgs.libnotify}/bin/notify-send "FluidVoice" "No FluidVoice AppImage in ~/Applications"
         exit 1
       fi
-      exec ${pkgs.appimage-run}/bin/appimage-run "$app" "$@"
+      base="''${XDG_CACHE_HOME:-$HOME/.cache}/fluidvoice-wayland"
+      dir="$base/$(stat -c %s-%Y "$app")"
+      if [ ! -x "$dir/AppRun" ]; then
+        mkdir -p "$base"
+        rm -rf "$base"/*                         # older versions, half-done unpacks
+        ${pkgs.appimage-run}/bin/appimage-run -x "$dir.tmp" "$app" >/dev/null
+        chmod -R u+w "$dir.tmp"
+        hook="$dir.tmp/apprun-hooks/linuxdeploy-plugin-gtk.sh"
+        grep -q '^export GDK_BACKEND=x11' "$hook"   # layout changed? stop rather than run it unpatched
+        sed -i 's/^export GDK_BACKEND=x11/export GDK_BACKEND=wayland/' "$hook"
+        mv "$dir.tmp" "$dir"
+      fi
+      export WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1
+      # `--`: appimage-run's getopts would take --toggle as its own option
+      exec ${pkgs.appimage-run}/bin/appimage-run -w "$dir" -- "$@"
     '')
   ];
 
