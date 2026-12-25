@@ -53,7 +53,7 @@ let
     '';
   };
 
-  fluidvoice = pkgs.writeShellScriptBin "fluidvoice" ''
+  launcher = pkgs.writeShellScriptBin "fluidvoice" ''
     export WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1
     # Text 1.2x (= VS Code zoom level 1): the app has no zoom setting and its
     # WebKit view takes no zoom from outside; GDK_DPI_SCALE grows its text
@@ -62,6 +62,31 @@ let
     # `--`: appimage-run's getopts would take --toggle as its own option
     exec ${pkgs.appimage-run}/bin/appimage-run -w ${extracted} -- "$@"
   '';
+
+  # Launcher + an app-list entry and icon (the AppImage's own .desktop file,
+  # rewritten: it has no categories). StartupWMClass matches the window's
+  # app-id, so the running window groups with the entry.
+  fluidvoice = pkgs.symlinkJoin {
+    name = "fluidvoice";
+    paths = [
+      launcher
+      (pkgs.makeDesktopItem {
+        name = "fluidvoice";
+        desktopName = "FluidVoice";
+        genericName = "Dictation";
+        comment = "Local speech-to-text dictation";
+        exec = "fluidvoice";
+        icon = "fluidvoice";
+        startupWMClass = "fluidvoice";
+        categories = [ "Utility" "Accessibility" ];
+        keywords = [ "dictation" "speech" "voice" "transcribe" ];
+      })
+    ];
+    postBuild = ''
+      install -Dm644 ${extracted}/usr/share/icons/hicolor/256x256/apps/fluidvoice.png \
+        $out/share/icons/hicolor/256x256/apps/fluidvoice.png
+    '';
+  };
 in
 {
   options.myFeatures.fluidvoice.enable =
