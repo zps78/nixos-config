@@ -67,6 +67,9 @@ in
             esbenp.prettier-vscode
             jeff-hykin.better-nix-syntax
           ])
+        # Claude Code in the editor, for users who have the CLI (same
+        # nixpkgs release; it also loads the skill pack from ~/.claude/skills).
+        ++ lib.optional config.myApps.claude-code.enable pkgs.vscode-extensions.anthropic.claude-code
         ++ customExtensions;
       };
   };

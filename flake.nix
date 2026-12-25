@@ -99,6 +99,17 @@
       url = "file+https://fluidvoice.com/fluid/download/linux";
       flake = false;
     };
+
+    # Matt Pocock's Claude Code skill pack (MIT). The repo is itself a plugin:
+    # .claude-plugin/plugin.json lists the pack's skills (v1.3.2: the 27
+    # engineering + productivity ones). Tracks main - releases are tags cut
+    # from it, with no assets and no "latest release" URL to follow - so
+    # `nix flake update mattpocock-skills` brings the current pack. Used by
+    # modules/apps-user/claude-code.nix.
+    mattpocock-skills = {
+      url = "github:mattpocock/skills";
+      flake = false;
+    };
   };
 
   outputs = inputs@{ nixpkgs, home-manager, noctalia, noctalia-greeter, agenix, ... }:

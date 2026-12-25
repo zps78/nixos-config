@@ -158,6 +158,22 @@
         "type": "github"
       }
     },
+    "mattpocock-skills": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798036231,
+        "narHash": "sha256-UxnLdzz4tYBNmHkEO561veiUpxpR4iMlgHQL5dLLuTw=",
+        "owner": "mattpocock",
+        "repo": "skills",
+        "rev": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+        "type": "github"
+      },
+      "original": {
+        "owner": "mattpocock",
+        "repo": "skills",
+        "type": "github"
+      }
+    },
     "nix-filter": {
       "locked": {
         "lastModified": 1757882181,
@@ -274,6 +290,7 @@
         "freecad-mcp": "freecad-mcp",
         "gpt4freecad": "gpt4freecad",
         "home-manager": "home-manager",
+        "mattpocock-skills": "mattpocock-skills",
         "nixpkgs": "nixpkgs",
         "nixpkgs-master": "nixpkgs-master",
         "noctalia": "noctalia",
