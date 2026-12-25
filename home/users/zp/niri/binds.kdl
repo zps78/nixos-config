@@ -47,8 +47,8 @@ binds {
     // Mod+Question), so the bind is Mod+Shift+XF86TouchpadOff - wev's
     // XF86Assistant never matched.
     // FluidVoice dictation: start/stop recording, text is pasted where you
-    // type. `fluidvoice` exists only on kuro (hosts/kuro/configuration.nix);
-    // elsewhere this key does nothing.
+    // type. `fluidvoice` exists where myFeatures.fluidvoice is on
+    // (modules/apps-system/fluidvoice.nix); elsewhere this key does nothing.
     Mod+Shift+XF86TouchpadOff hotkey-overlay-title="Dictate: FluidVoice (Copilot key)" { spawn "fluidvoice" "--toggle"; }
 
     Mod+Alt+L hotkey-overlay-title="Lock the Screen: noctalia" { spawn "noctalia" "msg" "session" "lock"; }

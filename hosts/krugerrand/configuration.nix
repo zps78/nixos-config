@@ -111,6 +111,7 @@
     citizen-card.enable                          = false;                      # Portuguese Citizen Card eID (reader + Autenticacao.Gov)
     claude-desktop.enable                        = false;                      # Anthropic's Claude Desktop app
     data-rescue.enable                           = false;
+    fluidvoice.enable                            = true;                       # FluidVoice local dictation (AppImage in ~/Applications; luminous RemoteDesktop portal for auto-paste)
     kde-connect.enable                           = true;
     proxmark3.enable                             = false;                      # Proxmark3 RFID/NFC tooling (Iceman client, udev rule)
     remoteBuilder.enable                         = true;                       # offload big builds to kraken (always-on 5950X); local fallback

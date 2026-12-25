@@ -89,8 +89,8 @@ window-rule {
     draw-border-with-background false
 }
 
-// FluidVoice's recording overlay (kuro, native Wayland - see `fluidvoice`
-// in hosts/kuro/configuration.nix): a floating, untitled window whose
+// FluidVoice's recording overlay (native Wayland - see `fluidvoice` in
+// modules/apps-system/fluidvoice.nix): a floating, untitled window whose
 // transparent part niri filled with the focus-ring colour (the blue block).
 // No ring/border/shadow fill, fully opaque even when inactive, and never
 // focused - focus must stay where the dictated text gets pasted.
