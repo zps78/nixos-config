@@ -8,6 +8,8 @@
                        mirror the roster into the Nextcloud calendar: hourly window
                        (today-7..+60, ntfy on changes) or --full (from 3 months back to +1 year
                        to +120: silent alert for future changes, quiet summary for past)
+  skyroster.py sync --history   from SKYROSTER_HISTORY_FROM (2026-01-01) up to where --full
+                       starts: months SkyRoster back-fills late; empty months are fine
   skyroster.py sync --onboard N   the first fill of up to N newly enabled colleagues (the
                        regular runs skip them until then)
   skyroster.py sync ... --person KEY   only that person (me or a colleague key); --colleagues: all
@@ -189,6 +191,10 @@ HOURLY_PAST = int(os.environ.get("SKYROSTER_HOURLY_PAST_DAYS", "7"))
 HOURLY_FUTURE = int(os.environ.get("SKYROSTER_HOURLY_FUTURE_DAYS", "60"))
 FULL_FROM = os.environ.get("SKYROSTER_FULL_FROM")          # fixed start (overrides the rolling one)
 FULL_PAST_MONTHS = int(os.environ.get("SKYROSTER_FULL_PAST_MONTHS", "3"))
+# fortnightly history run: from here up to the day before full_from() - the months the nightly
+# run no longer covers. Empty in SkyRoster for now (Jan-Aug 2026, checked 12-23); expected to be
+# back-filled (user 2026-12-26)
+HISTORY_FROM = os.environ.get("SKYROSTER_HISTORY_FROM", "2026-01-01")
 
 
 def full_from(now):
@@ -1370,10 +1376,12 @@ def all_people(include_disabled=False):
     return out
 
 
-def cmd_sync(full=False, dry=False, person=None):
+def cmd_sync(full=False, dry=False, person=None, history=False):
     """hourly: today-HOURLY_PAST .. today+HOURLY_FUTURE, alerts for changes from today on.
     full (nightly): full_from() .. today+FULL_FUTURE, future changes as a silent alert,
-    past changes as a quiet one-line summary. Each run only touches its own window.
+    past changes as a quiet one-line summary. history (fortnightly): HISTORY_FROM up to the
+    day before full_from(), changes as that summary, no shifts there = nothing to do (not an
+    error). Each run only touches its own window.
     The caller holds the run lock (one run at a time, people one after the other)."""
     p = person or all_people()[0]
     state = p["state"]
@@ -1382,8 +1390,19 @@ def cmd_sync(full=False, dry=False, person=None):
     emp = p["emp"] or my_id()
     now = time.time()
     day = lambda off: time.strftime("%Y-%m-%d", time.localtime(now + off * 86400))
-    start, end = (full_from(now), day(FULL_FUTURE)) if full else (day(-HOURLY_PAST), day(HOURLY_FUTURE))
+    if history:
+        start = HISTORY_FROM
+        y, m, _ = map(int, full_from(now).split("-"))
+        end = time.strftime("%Y-%m-%d", time.localtime(time.mktime((y, m, 1, 12, 0, 0, 0, 0, -1)) - 86400))
+        if start > end:
+            print(f"history {p['name']}: nothing before {full_from(now)} from {start}")
+            return
+    else:
+        start, end = (full_from(now), day(FULL_FUTURE)) if full else (day(-HOURLY_PAST), day(HOURLY_FUTURE))
     new, covered, cancelled, req_from = collect(emp, start, end, own=p["own"])
+    if not covered and history:
+        print(f"history {p['name']} {start}..{end}: no shifts in SkyRoster yet")
+        return
     if not covered:
         raise RuntimeError(f"roster API returned no shifts for {start}..{end} - nothing changed")
     s8, e8 = start.replace("-", ""), end.replace("-", "")
@@ -1460,7 +1479,7 @@ def cmd_sync(full=False, dry=False, person=None):
             past["added" if not e_old else "removed" if not e_new else "changed"] += 1
             past["months"].add(d[:6])
     print(f"synced {p['name']} {start}..{end}: {len(new)} events ({len(wrote)} written, {len(gone)} deleted)")
-    if p.get("projection"):                # each person's own rotation (their team), same rules: grey, tentative
+    if p.get("projection") and not history:   # each person's own rotation (their team), same rules: grey, tentative
         shown = p["projection"]
         if p.get("projection_off_only"):   # only the projected days off on the calendar (asked for by the person,
             # 2026-12-24); the full projection still feeds the published-month summary
@@ -1480,7 +1499,7 @@ def cmd_sync(full=False, dry=False, person=None):
         else:
             ntfy(f"Escala alterada ({len(future)})", "\n".join(future))
         print("\n".join(future))
-    if full and (past["added"] or past["changed"] or past["removed"]):
+    if (full or history) and (past["added"] or past["changed"] or past["removed"]):
         pt = {"added": "adicionados", "changed": "alterados", "removed": "removidos"}
         parts = [f"{pt[k]}: {past[k]}" for k in ("added", "changed", "removed") if past[k]]
         ms = [PT_MON[int(m[4:]) - 1] + (f" {m[:4]}" if m[:4] != today8[:4] else "") for m in sorted(past["months"])]
@@ -1617,7 +1636,7 @@ if __name__ == "__main__":
         # Each person has their own grace; one person failing never stops the others.
         import fcntl
         GRACE_H = float(os.environ.get("SKYROSTER_GRACE_HOURS", "3"))
-        full, dry = "--full" in sys.argv, "--dry-run" in sys.argv
+        full, dry, history = "--full" in sys.argv, "--dry-run" in sys.argv, "--history" in sys.argv
         STATIC_REFRESH = full                    # the nightly run refreshes the daily static lists
         only = sys.argv[sys.argv.index("--person") + 1] if "--person" in sys.argv else None
         people = [p for p in all_people(include_disabled=bool(only)) if only in (None, p["key"])]
@@ -1646,19 +1665,23 @@ if __name__ == "__main__":
         TEAM_EMPS[:] = [p["emp"] for p in people]
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         lock = open(STATE_DIR / "lock", "w")
-        if not onboard:
+        # onboarding and history fills can be long: lock per person, so the regular runs wait for one at most
+        per_person = bool(onboard or history)
+        if not per_person:
             fcntl.flock(lock, fcntl.LOCK_EX)     # the nightly and hourly runs never write at the same time
         failures = []
         for p in people:
-            failing = p["state"] / ("failing-since-onboard" if onboard else "failing-since-full" if full else "failing-since")
+            failing = p["state"] / ("failing-since-onboard" if onboard else "failing-since-history" if history
+                                    else "failing-since-full" if full else "failing-since")
             try:
-                if onboard:
+                if per_person:
                     fcntl.flock(lock, fcntl.LOCK_EX)
-                    print(f"first fill: {p['name']}")
-                try:
-                    cmd_sync(full=full, dry=dry, person=p)
-                finally:
                     if onboard:
+                        print(f"first fill: {p['name']}")
+                try:
+                    cmd_sync(full=full and not history, dry=dry, person=p, history=history)
+                finally:
+                    if per_person:
                         fcntl.flock(lock, fcntl.LOCK_UN)
                 failing.unlink(missing_ok=True)
             except LoginNeeded:

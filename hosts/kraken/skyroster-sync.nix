@@ -23,6 +23,7 @@
 #   sudo skyroster sync --onboard 2   first fill of the next two newly enabled colleagues (every 2 h at :20)
 #   sudo skyroster digest --dry-run   the daily email as it would go out now (20:10, skyroster-digest)
 #   sudo systemctl start skyroster-sync-full   the nightly full run, now
+#   sudo skyroster sync --history [--dry-run]   from 2026-01-01 up to the nightly window (1st + 15th)
 #   sudo systemctl start skyroster-sync ; journalctl -u skyroster-sync
 #
 # The system-specific details (login server, client, API, shift types) are in
@@ -60,6 +61,11 @@ let
     # config "onboard_priority" = who goes first). ~5 min each (one took 19), lock held, so
     # the runs above may wait that long - hence their 20 min; nothing waiting = no requests
     skyroster-onboard   = { what = "first fill of new colleagues";  cmd = "sync --onboard 2"; when = "*-*-* 00/2:20:00";   timeout = "45min"; grace = "3"; };
+    # months the nightly run no longer covers: 2026-01-01 up to its start, everyone, 1st and 15th
+    # (user 2026-12-26: SkyRoster may back-fill Jan-Aug 2026, empty for now = a quiet no-op).
+    # The first fill after a back-fill can be thousands of Google events - lock per person, 3 h;
+    # fortnightly, so a failure alerts at once (grace 0) instead of waiting two weeks
+    skyroster-history   = { what = "history before the nightly window"; cmd = "sync --history"; when = "*-*-01,15 01:30:00"; timeout = "3h"; grace = "0"; };
     skyroster-digest    = { what = "colleagues' daily email";       cmd = "digest";      when = "*-*-* 20:10:00";             timeout = "20min"; grace = "0"; };
   };
   login = pkgs.writeShellScriptBin "skyroster-login" ''
@@ -78,6 +84,10 @@ in
   # Each run only touches its own window; a lock keeps them from overlapping.
   systemd.services = lib.mapAttrs (name: v: {
     description = "Work roster -> calendar sync (${v.what})";
+    # a rebuild must not kill a running sync (2026-12-26: two quick rebuilds stopped an onboarding
+    # fill halfway -> failure alert); it finishes on the old version, the next run uses the new one
+    restartIfChanged = false;
+    stopIfChanged = false;
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
     environment = {
