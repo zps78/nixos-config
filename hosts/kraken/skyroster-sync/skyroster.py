@@ -1024,13 +1024,22 @@ class GoogleCal:
 
     def ensure_calendar(self):
         want = self.description()
+        name = self.p.get("calendar") or f"SkyRoster-{self.p['key']}"
         if self.cal:                    # known: trust it - our_hrefs() recreates it if the listing says 404
             info = json.loads(self.idfile.read_text())
-            if info.get("description", self.DESC) != want:          # set once, again only when it changes
-                self.req("PATCH", f"/calendars/{urllib.parse.quote(self.cal, safe='')}", {"description": want})
-                self._save_info({**info, "description": want})
+            # description and name: set once, again only when the config changes them
+            # (a rename keeps the calendar, its events and who it's shared with)
+            patch = {}
+            if info.get("description", self.DESC) != want:
+                patch["description"] = want
+            if info.get("name", name) != name:
+                patch["summary"] = name
+            if patch:
+                self.req("PATCH", f"/calendars/{urllib.parse.quote(self.cal, safe='')}", patch)
+                self._save_info({**info, "description": want, "name": name})
+                if "summary" in patch:
+                    print(f"renamed Google calendar {info['name']!r} -> {name!r}")
             return
-        name = self.p.get("calendar") or f"SkyRoster-{self.p['key']}"
         _, c = self.req("POST", "/calendars", {"summary": name, "timeZone": LOCAL_TZ, "description": want})
         self.cal = c["id"]
         self._save_info({"id": self.cal, "name": name, "description": want})
