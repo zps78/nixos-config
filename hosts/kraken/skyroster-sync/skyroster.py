@@ -424,8 +424,7 @@ class Extras:
             if key in SHARED_LISTS:            # the same for everyone: a daily static list
                 fetch = lambda: api("GET", PATHS[key])
                 if key == "employees":             # keep only what is used: id + display name
-                    fetch = lambda: {"result": [{"id": e.get("id"), "personalData": {"displayName": (e.get("personalData") or {}).get("displayName")}}
-                                                for e in api("GET", PATHS[key]).get("result", [])]}
+                    fetch = team_directory
                 return pick(static(key, fetch)) or []
             return pick(api("GET", PATHS[key])) or []
         except Exception as e:
@@ -434,6 +433,44 @@ class Extras:
 
 
 X = Extras(load=False)
+
+
+def team_directory():
+    """The team list as kept in the daily static cache: id, display name, short name only."""
+    return {"result": [{"id": e.get("id"), "personalData": {"displayName": (e.get("personalData") or {}).get("displayName"),
+                                                            "abbreviation": (e.get("personalData") or {}).get("abbreviation")}}
+                       for e in api("GET", PATHS["employees"]).get("result", [])]}
+
+
+def check_new_colleagues():
+    """Nightly: anyone in the SkyRoster team list who is neither in the config ("me" or
+    "people", enabled or not) nor seen before -> one ntfy each, then remembered (team-seen.json).
+    The first run only records the current team. Never adds anyone: that's a config edit
+    (name, employee id, calendar; projection row and email optional) - user 2026-12-26."""
+    seen_file = STATE_DIR / "team-seen.json"
+    team = {(e.get("id") or "").upper(): e.get("personalData") or {}
+            for e in static("employees", team_directory).get("result", []) if e.get("id")}
+    if not team:
+        return
+    known = {(c.get("employee") or "").upper() for c in (CFG.get("people") or {}).values()}
+    known.add(((CFG.get("me") or {}).get("employee") or "").upper())
+    first = not seen_file.exists()
+    seen = set() if first else set(json.loads(seen_file.read_text()))
+    new = [i for i in team if i not in known and i not in seen]
+    if new and not first:
+        for i in sorted(new, key=lambda i: team[i].get("displayName") or ""):
+            name = nice_name(team[i].get("displayName") or "?")
+            abbr = team[i].get("abbreviation")
+            ntfy("Novo colega no SkyRoster",
+                 f"{name}{f' ({abbr})' if abbr else ''} entrou na equipa e não está na configuração - "
+                 "ainda sem calendário. Para o sincronizar, adicionar à lista de pessoas.", "low")
+            print(f"new colleague in SkyRoster, not in the config: {name} ({abbr}) {i}")
+    if new or first:
+        tmp = seen_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(sorted(seen | set(team))))
+        os.replace(tmp, seen_file)
+        if first:
+            print(f"team list recorded: {len(team)} people ({len(set(team) - known)} not in the config)")
 
 
 def nice_name(n):
@@ -1705,6 +1742,11 @@ if __name__ == "__main__":
                     failures.append(f"{p['key']}: failing for {hours:.1f} h: {err!r}")
                 else:
                     print(f"{p['key']}: sync failed ({err!r}); retrying next run - failing for {hours:.1f} h, alert after {GRACE_H:g} h")
+        if full and not (onboard or history or only or dry):   # once a day, after everyone's sync
+            try:
+                check_new_colleagues()
+            except Exception as e:
+                print(f"note: new-colleague check skipped ({e!r})")
         if failures:
             raise SystemExit("sync failing - " + "; ".join(failures))
     elif cmd == "google-login":   # once: Google sign-in for the colleagues' calendars
