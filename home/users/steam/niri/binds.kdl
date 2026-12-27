@@ -24,20 +24,18 @@ binds {
     Mod+Return hotkey-overlay-title="Open a Terminal: ghostty" { spawn "ghostty"; }
 
     // Whatever mime.nix set as this user's inode/directory handler (see
-    // home/mime.nix), not a specific hardcoded program - same trick as
-    // Mod+B below for the browser.
+    // home/mime.nix), not a specific hardcoded program.
     Mod+E hotkey-overlay-title="Open File Manager" { spawn-sh "xdg-open ~"; }
 
     Mod+D hotkey-overlay-title="Open Application Launcher: noctalia" { spawn "noctalia" "msg" "panel-toggle" "launcher"; }
 
     Mod+Shift+C hotkey-overlay-title="Clipboard History: noctalia" { spawn "noctalia" "msg" "panel-toggle" "clipboard"; }
 
-    // Whatever mime.nix set as this user's real default browser (zen ->
-    // brave -> firefox fallback chain - see home/mime.nix), not a
-    // specific hardcoded program.
-    Mod+B hotkey-overlay-title="Open Default Web Browser" { spawn-sh "xdg-open http://"; }
+    // Browsers by name: Mod+Z Zen, Mod+B Brave.
+    Mod+B hotkey-overlay-title="Open Brave" { spawn "brave"; }
 
-    Mod+Z hotkey-overlay-title="Open Zed" { spawn "zeditor"; }
+    // No Mod+Z for Zen here: steam's Zen is the "Zen (VPN)" stream app and
+    // must start inside the VPN namespace, never from a key.
 
     // ThinkPad X12's Copilot key. wev shows it arrives as a
     // Super_L+Shift_L+XF86Assistant chord (hardware-level, not a real Shift

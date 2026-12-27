@@ -31,7 +31,6 @@ community_ids = [
     "steam",
     "telegram",
     "yazi",
-    "zed",
 ]
 # claude-code, obs, prismlauncher: only write a theme file - pick it once
 # in the app (Claude Code /config, OBS Settings -> Appearance, Prism

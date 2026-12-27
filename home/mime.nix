@@ -19,7 +19,6 @@ let
   fileRoller = "org.gnome.FileRoller.desktop";
   nautilus = "org.gnome.Nautilus.desktop";
   darktable = "org.darktable.darktable.desktop";
-  zed = "dev.zed.Zed.desktop";
   vscode = "code.desktop";
   zen = "zen-beta.desktop";
   office = "onlyoffice-desktopeditors.desktop";
@@ -100,12 +99,8 @@ in
 
       # ----- text / code -----
 
-      # VS Code where it's enabled, else Zed (Zed stays an "Open With"
-      # entry, see associations.added below).
-      (let editor = if app.vscode.enable then vscode
-                    else if app.zed.enable then zed
-                    else null;
-      in lib.mkIf (editor != null) (forEach editor textTypes))
+      # VS Code where it's enabled.
+      (lib.mkIf app.vscode.enable (forEach vscode textTypes))
 
       # vscode:// links (GitHub sign-in hands back through one). Zen passes
       # them to the system default, so without this they went nowhere.
@@ -209,7 +204,6 @@ in
       (lib.mkIf app.pdfarranger.enable {
         "application/pdf" = [ "com.github.jeromerobert.pdfarranger.desktop" ];
       })
-      (lib.mkIf (app.vscode.enable && app.zed.enable) (forEach [ zed ] textTypes))
     ];
   };
 }

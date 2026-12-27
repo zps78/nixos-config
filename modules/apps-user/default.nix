@@ -52,10 +52,8 @@
     ./thunderbird.nix
     ./vlc.nix
     ./vscode.nix
-    ./vscodium.nix
     ./winapps.nix
     ./xournalpp.nix
-    ./zed.nix
     ./zen-browser.nix
   ];
 }

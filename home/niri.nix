@@ -300,9 +300,7 @@ in
     '';
   };
 
-  # (Zed follows Noctalia via its own generated theme - see
-  # modules/apps-user/zed.nix. Kate's Noctalia colour-scheme sync was
-  # dropped with the move off Kate.)
+  # (Kate's Noctalia colour-scheme sync was dropped with the move off Kate.)
 
   # qt6ct (only rewrites an existing conf; first run needs qt6ct launched once)
   home.activation.qt6ctNoctaliaTheme =

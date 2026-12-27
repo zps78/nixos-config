@@ -5,7 +5,7 @@
 # application/vnd.kdl so anything can claim a default handler for them.
 #
 # Editor-side pieces live elsewhere:
-#   - Zed "kdl" extension           -> zed.nix (gated on myApps.zed)
+#   - VS Code "kdl" extension       -> vscode.nix
 #   - default application for .kdl  -> home/mime.nix
 { pkgs, lib, ... }:
 

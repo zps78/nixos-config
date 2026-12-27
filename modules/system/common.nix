@@ -8,13 +8,12 @@
   #
   # NixOS has no /lib64/ld-linux-x86-64.so.2 or FHS lib layout by
   # default, so prebuilt binaries that editors/tools fetch for
-  # themselves (Zed's auto-installed language servers, VS Code's
-  # remote-server bits, rustup, etc.) fail with "cannot run dynamically
-  # linked executable". nix-ld provides that loader plus a small
-  # library set. Extend `libraries` if a future error names a missing
-  # .so nixpkgs doesn't cover here.
+  # themselves (VS Code's remote-server bits, rustup, etc.) fail with
+  # "cannot run dynamically linked executable". nix-ld provides that
+  # loader plus a small library set. Extend `libraries` if a future
+  # error names a missing .so nixpkgs doesn't cover here.
   #
-  # Triggered by: Zed's "package-version-server" language server.
+  # First needed for Zed's auto-installed language servers (Zed since removed).
   programs.nix-ld = {
     enable = true;
     libraries = with pkgs; [
