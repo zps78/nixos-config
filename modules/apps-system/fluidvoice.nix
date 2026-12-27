@@ -15,8 +15,9 @@
 #    AltGr+Space, sc: AltGr+Space - home/users/*/niri/binds.kdl)
 #  - AppImage support (binfmt hands AppImages to appimage-run), for running
 #    other AppImages by hand
-#  - niri only: the RemoteDesktop portal from xdg-desktop-portal-luminous, so
-#    FluidVoice's automatic paste works (one-time permission dialog per app)
+#  - niri only: no RemoteDesktop portal, so FluidVoice's automatic paste goes
+#    through niri's virtual keyboard (Ctrl+Shift+V in terminals, Ctrl+V
+#    elsewhere - see RemoteDesktop below)
 # The overlay's niri window rule lives in dotfiles/niri/window-rules.kdl.
 #
 # Native Wayland: the AppImage's GTK hook forces GDK_BACKEND=x11, and through
@@ -27,14 +28,20 @@
 # renderer and compositing mode off - with DMA-BUF off alone it died silently
 # (tested on kuro 2026-12-25).
 #
-# RemoteDesktop: on niri the default is xdg-desktop-portal-gnome's, which
-# needs GNOME's compositor (org.gnome.Mutter.RemoteDesktop - niri doesn't
-# provide it), so the gnome backend doesn't implement RemoteDesktop at all
-# and FluidVoice's Ctrl+V went nowhere. luminous injects through niri's
-# virtual keyboard/pointer protocols; tested on kuro 2026-12-25 (pastes after
-# its permission dialog). Everything else stays on gnome/gtk. Fallback if
-# luminous ever breaks: "none" there makes FluidVoice use niri's virtual
-# keyboard directly (also tested), at the cost of no RemoteDesktop portal.
+# RemoteDesktop: FluidVoice pastes by sending a key chord. It has a terminal
+# list (ghostty, kitty, foot, alacritty, wezterm, konsole, gnome-terminal, ...
+# matched on the focused window's class) and picks Ctrl+Shift+V for those -
+# but only on its niri virtual-keyboard path (zwp_virtual_keyboard_v1: Ctrl,
+# Shift, V keycodes). Its RemoteDesktop-portal path always sends Ctrl+V (only
+# the Control_L and v keysyms are in it; read from the 0.0.19 binary), and
+# FluidVoice prefers the portal when one exists. With luminous as the portal
+# (12-25 to 12-27) dictation pasted everywhere except terminals: ghostty
+# passes a bare Ctrl+V to the shell (bash quoted-insert); Claude Code only
+# looked fine because it reads the clipboard itself on Ctrl+V. Before that
+# the default was xdg-desktop-portal-gnome, which has no RemoteDesktop on
+# niri (needs org.gnome.Mutter.RemoteDesktop) and swallowed the keystrokes.
+# "none" leaves FluidVoice no portal, so it uses the virtual keyboard
+# (log: paste_portal=false, virtual_keyboard=true; tested on kuro 12-25).
 { config, inputs, lib, pkgs, ... }:
 
 let
@@ -90,7 +97,7 @@ let
 in
 {
   options.myFeatures.fluidvoice.enable =
-    lib.mkEnableOption "FluidVoice local dictation (AppImage beta from the fluidvoice-appimage flake input, native Wayland launcher, luminous RemoteDesktop portal on niri)";
+    lib.mkEnableOption "FluidVoice local dictation (AppImage beta from the fluidvoice-appimage flake input, native Wayland launcher, paste through the niri virtual keyboard)";
 
   config = lib.mkIf config.myFeatures.fluidvoice.enable (lib.mkMerge [
     {
@@ -103,8 +110,7 @@ in
     }
 
     (lib.mkIf (config.myDesktop.stack == "niri") {
-      xdg.portal.extraPortals = [ pkgs.xdg-desktop-portal-luminous ];
-      xdg.portal.config.niri."org.freedesktop.impl.portal.RemoteDesktop" = "luminous";
+      xdg.portal.config.niri."org.freedesktop.impl.portal.RemoteDesktop" = "none";
     })
   ]);
 }
