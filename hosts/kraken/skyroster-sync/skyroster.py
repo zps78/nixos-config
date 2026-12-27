@@ -1441,7 +1441,18 @@ def cmd_sync(full=False, dry=False, person=None, history=False):
         print(f"history {p['name']} {start}..{end}: no shifts in SkyRoster yet")
         return
     if not covered:
-        raise RuntimeError(f"roster API returned no shifts for {start}..{end} - nothing changed")
+        # No shifts at all. Me: something's wrong (an empty answer must never empty my calendar).
+        # A colleague with leave/duty but no shifts (a long absence - leave days have no shift,
+        # 2026-12-27: one colleague's onboarding failed every run on this) is synced: with no
+        # covered month no shift day is ever deleted, so it can't wipe anything. A colleague with
+        # nothing at all still fails. A dry run lists what it found either way.
+        msg = f"roster API returned no shifts for {start}..{end}"
+        if dry:
+            print(f"note: {msg} ({len(new)} leave/duty events)")
+        elif p["own"] or not new:
+            raise RuntimeError(f"{msg} - nothing changed")
+        else:
+            print(f"{p['name']}: no shifts {start}..{end}, only {len(new)} leave/duty events - synced those")
     s8, e8 = start.replace("-", ""), end.replace("-", "")
 
     state_file = state / "events.json"
