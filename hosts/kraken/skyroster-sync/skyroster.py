@@ -473,6 +473,43 @@ def check_new_colleagues():
             print(f"team list recorded: {len(team)} people ({len(set(team) - known)} not in the config)")
 
 
+def check_returning_colleagues():
+    """Nightly: switched-off colleagues marked "notify_when_back": true in the config (e.g. on
+    maternity leave - SkyRoster then has nothing for them, not even the leave) get one roster
+    request for today..+60 days; shifts there -> one ntfy, remembered in back-notified.json until
+    they have no shifts again (so a later return notifies again). Never re-enables anyone
+    (user 2026-12-27)."""
+    f = STATE_DIR / "back-notified.json"
+    told = json.loads(f.read_text()) if f.exists() else {}
+    watch = {k: c for k, c in (CFG.get("people") or {}).items()
+             if not c.get("enabled", True) and c.get("notify_when_back")}
+    start = time.strftime("%Y-%m-%d")
+    end = time.strftime("%Y-%m-%d", time.localtime(time.time() + 60 * 86400))
+    now_told = {}
+    for k, c in watch.items():
+        try:
+            days = [d for d in roster_days(c["employee"], start, end) if d.get("shift")]
+        except Exception as e:
+            print(f"note: back-on-roster check for {k} skipped ({e!r})")
+            if k in told:
+                now_told[k] = told[k]
+            continue
+        if not days:
+            continue                                   # still away: forget any earlier notice
+        now_told[k] = told.get(k) or start
+        if k not in told:
+            first = time.strftime("%Y%m%d", time.gmtime(min(d["epochDay"] for d in days) * 86400))
+            name = c.get("name", k)
+            ntfy("Colega de volta à escala",
+                 f"{name} voltou a ter turnos no SkyRoster (primeiro: {pt_day(first)}) e está desativado "
+                 "na configuração - sem calendário. Ativar para voltar a sincronizar.", "low")
+            print(f"{name} ({k}) has shifts again from {first}, still switched off in the config")
+    if now_told != told:
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(now_told))
+        os.replace(tmp, f)
+
+
 def nice_name(n):
     """'ANA MARIA DA SILVA' -> 'Ana Maria da Silva'."""
     small = {"da", "de", "do", "das", "dos", "e"}
@@ -1754,10 +1791,11 @@ if __name__ == "__main__":
                 else:
                     print(f"{p['key']}: sync failed ({err!r}); retrying next run - failing for {hours:.1f} h, alert after {GRACE_H:g} h")
         if full and not (onboard or history or only or dry):   # once a day, after everyone's sync
-            try:
-                check_new_colleagues()
-            except Exception as e:
-                print(f"note: new-colleague check skipped ({e!r})")
+            for check in (check_new_colleagues, check_returning_colleagues):
+                try:
+                    check()
+                except Exception as e:
+                    print(f"note: {check.__name__} skipped ({e!r})")
         if failures:
             raise SystemExit("sync failing - " + "; ".join(failures))
     elif cmd == "google-login":   # once: Google sign-in for the colleagues' calendars
