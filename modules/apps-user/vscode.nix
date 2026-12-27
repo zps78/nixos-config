@@ -14,7 +14,7 @@ let
   # when Home Manager installs the extension (read-only store copy under
   # another folder name), so we render elsewhere and link to it. The
   # extension sets "_watch": true, so VS Code reloads the theme when the
-  # file changes. Pick "NoctaliaTheme" once (Ctrl+K Ctrl+T). The template file
+  # file changes. Selected by managedSettings below. The template file
   # itself is pinned in home/niri.nix.
   noctaliaTheme = pkgs.vscode-utils.buildVscodeExtension {
     pname = "noctaliatheme";
@@ -43,7 +43,13 @@ in
     description = "window.zoomLevel written into settings.json on rebuild (each step is 1.2x; 1 = 120%). null leaves it alone.";
   };
 
-  config = lib.mkIf config.myApps.vscode.enable {
+  config = let
+    managedSettings =
+      lib.optionalAttrs (config.myApps.vscode.zoomLevel != null)
+        { "window.zoomLevel" = config.myApps.vscode.zoomLevel; }
+      # Noctalia's colours on niri; elsewhere VS Code's default theme.
+      // lib.optionalAttrs niri { "workbench.colorTheme" = "NoctaliaTheme"; };
+  in lib.mkIf config.myApps.vscode.enable {
     programs.vscode =
       let
         customExtensions = [
@@ -70,7 +76,6 @@ in
         };
         profiles.default.extensions =
           (with pkgs.vscode-extensions; [
-            enkia.tokyo-night
             esbenp.prettier-vscode
             jeff-hykin.better-nix-syntax
           ])
@@ -80,24 +85,25 @@ in
         ++ customExtensions;
       };
 
-    # Zoom without owning settings.json: programs.vscode.userSettings would
-    # make the whole file read-only, so VS Code couldn't save any setting.
-    # This sets the one key in the live file and leaves the rest alone. jq
-    # can't parse JSON with comments - then it warns and skips. VS Code
-    # applies a changed value at once if it's open.
-    home.activation.vscodeZoomLevel = lib.mkIf (config.myApps.vscode.zoomLevel != null)
+    # A few keys (zoom, theme) set without owning settings.json:
+    # programs.vscode.userSettings would make the whole file read-only, so
+    # VS Code couldn't save any setting. This merges these keys into the live
+    # file and leaves the rest alone; a change made in VS Code lasts until the
+    # next rebuild. jq can't parse JSON with comments - then it warns and
+    # skips. VS Code applies a changed value at once if it's open.
+    home.activation.vscodeSettings = lib.mkIf (managedSettings != { })
       (lib.hm.dag.entryAfter [ "writeBoundary" ] ''
         s="${config.xdg.configHome}/Code/User/settings.json"
         run mkdir -p "$(dirname "$s")"
         [ -e "$s" ] || run sh -c "echo {} > \"$s\""
         if [ -L "$s" ]; then
-          warnEcho "vscodeZoomLevel: $s is a link (managed elsewhere), not touched"
-        elif new=$(${pkgs.jq}/bin/jq --indent 4 '.["window.zoomLevel"] = ${toString config.myApps.vscode.zoomLevel}' "$s"); then
+          warnEcho "vscodeSettings: $s is a link (managed elsewhere), not touched"
+        elif new=$(${pkgs.jq}/bin/jq --indent 4 --argjson m ${lib.escapeShellArg (builtins.toJSON managedSettings)} '. + $m' "$s"); then
           if [ "$new" != "$(cat "$s")" ]; then
             run sh -c 'printf "%s\n" "$1" > "$2"' _ "$new" "$s"
           fi
         else
-          warnEcho "vscodeZoomLevel: $s isn't plain JSON (comments?), window.zoomLevel not set"
+          warnEcho "vscodeSettings: $s isn't plain JSON (comments?), settings not set"
         fi
       '');
   };
