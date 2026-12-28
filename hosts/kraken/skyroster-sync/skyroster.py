@@ -1755,19 +1755,19 @@ def whatsapp_text(ch, today8):
     """The WhatsApp version (user 2026-12-28): minimal, like the event descriptions - no greeting,
     no footer, no "since". One block per month, a blank line between blocks:
         Δ Jan                          (changed days of a month already published)
-        Sex 08 · T14 → DA
-        Sáb 09 · M08 → DA
+        Sex 08: T14 → DA
+        Sáb 09: M08 → DA
 
         + Fev                          (a newly published month; then only the days that differ
-        Ter 02 · M08 → T14              from the projected rotation, projected -> published)
+        Ter 02: M08 → T14               from the projected rotation, projected -> published)
     Months in order, a month's Δ block before its + block."""
     mon = lambda m: PT_MON[int(m[4:]) - 1].capitalize()
     day = lambda d: pt_day(d).rsplit(" ", 1)[0]                     # "Sex 08 jan" -> "Sex 08"
     blocks = []
     for m in sorted({d[:6] for d, _, _ in ch["days"]}):
-        blocks.append((m, 0, [f"Δ {mon(m)}", *(f"{day(d)} · {x} → {y}" for d, x, y in ch["days"] if d[:6] == m)]))
+        blocks.append((m, 0, [f"Δ {mon(m)}", *(f"{day(d)}: {x} → {y}" for d, x, y in ch["days"] if d[:6] == m)]))
     for m, days, diff in ch["published"]:
-        blocks.append((m, 1, [f"+ {mon(m)}", *(f"{day(d)} · {want or '?'} → {got}" for d, want, got in diff if ch["proj"])]))
+        blocks.append((m, 1, [f"+ {mon(m)}", *(f"{day(d)}: {want or '?'} → {got}" for d, want, got in diff if ch["proj"])]))
     return "\n\n".join("\n".join(b) for _, _, b in sorted(blocks, key=lambda x: x[:2]))
 
 
