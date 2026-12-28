@@ -913,8 +913,8 @@ def to_ics(uid, e):
 #   "whole"           one event 22:00 -> 08:00, as SkyRoster has it
 #   "split"           two events, up to midnight and from it (default: user 2026-12-24, Google
 #                     first, then Nextcloud too - "looks better")
-#   "after-midnight"  only 00:00 -> 08:00 (user 2026-12-28: tidier on Google), the description
-#                     starts with the shift's full length, "10h" (user 2026-12-28: no times)
+#   "after-midnight"  only 00:00 -> 08:00 (user 2026-12-28: tidier on Google), description as
+#                     any shift's - no length note: "N22" says it, everyone knows the real hours
 # Display only: state, diffing, alerts and the digest still see one event 22:00 -> 08:00.
 # The part from midnight has UID ours + SPLIT. complete() checks exactly the parts the mode
 # wants, so changing the mode rewrites the night events once (the other parts get deleted).
@@ -937,10 +937,7 @@ def split_parts(uid, e, view="split"):
         if e["start"] < mid < e["end"] and e["end"][:8] == mid[:8]:
             if view == "split":
                 return [(uid, {**e, "end": mid}), (uid + SPLIT, {**e, "start": mid})]
-            # clock times, not elapsed: a night across a DST change still counts as 22:00-08:00 = 10h
-            hm = lambda s: int(s[9:11]) * 60 + int(s[11:13])
-            span = f"{(hm(e['end']) - hm(e['start'])) % 1440 / 60:g}h"
-            return [(uid + SPLIT, {**e, "start": mid, "desc": "\n".join(x for x in (span, e.get("desc")) if x)})]
+            return [(uid + SPLIT, {**e, "start": mid})]
     return [(uid, e)]
 
 
