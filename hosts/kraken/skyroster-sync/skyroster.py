@@ -1304,8 +1304,22 @@ def published_summary(fresh, proj, announced=()):
     fresh = {YYYYMMDD: summary} of the newly published days, proj = {YYYYMMDD: projected code}.
     The projection only knows the rotation (M/T/N), so M06 on a projected M day is as projected.
     -> (["fevereiro 2027", ...], lines)"""
-    family = lambda c: c[0] if re.fullmatch(r"[MTN]\d\d", c) else c
     names, lines = [], []
+    for m, days, diff in published_diff(fresh, proj):
+        name = f"{PT_MONTH[int(m[4:]) - 1]} {m[:4]}"
+        names.append(name)
+        head = name.capitalize() + (f" (mais {len(days)} dia{'s' if len(days) != 1 else ''})" if m in announced else "")
+        lines.append(f"{head}: igual ao previsto" if not diff else
+                     f"{head}: {len(diff)} de {len(days)} dias diferentes do previsto")
+        lines += [f"{pt_day(d)}: {'previsto ' + want if want else 'sem previsão'} → {got}" for d, want, got in diff]
+    return names, lines
+
+
+def published_diff(fresh, proj):
+    """[(YYYYMM, days, [(YYYYMMDD, projected or None, published summary)])] - per newly published
+    month, the days that differ from the projection (M06 on a projected M day is as projected)."""
+    family = lambda c: c[0] if re.fullmatch(r"[MTN]\d\d", c) else c
+    out = []
     for m in sorted({d[:6] for d in fresh}):
         days = sorted(d for d in fresh if d[:6] == m)
         diff = []
@@ -1313,14 +1327,9 @@ def published_summary(fresh, proj, announced=()):
             got, code = fresh[d].split(" ")[0], proj.get(d)
             want = PROJ_SHIFTS[code][0] if code in PROJ_SHIFTS else code
             if not want or (code in PROJ_SHIFTS and family(got) != code) or (code not in PROJ_SHIFTS and want != got):
-                diff.append(f"{pt_day(d)}: {'previsto ' + want if want else 'sem previsão'} → {fresh[d]}")
-        name = f"{PT_MONTH[int(m[4:]) - 1]} {m[:4]}"
-        names.append(name)
-        head = name.capitalize() + (f" (mais {len(days)} dia{'s' if len(days) != 1 else ''})" if m in announced else "")
-        lines.append(f"{head}: igual ao previsto" if not diff else
-                     f"{head}: {len(diff)} de {len(days)} dias diferentes do previsto")
-        lines += diff
-    return names, lines
+                diff.append((d, want, fresh[d]))
+        out.append((m, days, diff))
+    return out
 
 
 def months(frm, to):
@@ -1653,29 +1662,114 @@ def send_mail(to, subject, text):
         raise RuntimeError(f"Gmail send: HTTP {e.code} {e.read()[:200]!r}")
 
 
+def _reaches(e, today8):
+    """the event covers today or a later day (a leave that started yesterday still counts)"""
+    return max(e["start"][:8], (e.get("end") or "")[:8]) >= today8
+
+
 def digest_snapshot(events, today8):
     return {"events": {u: {k: e.get(k) for k in ("summary", "start", "end", "allday")}
-                       for u, e in events.items() if e["start"][:8] >= today8},
+                       for u, e in events.items() if _reaches(e, today8)},
             "last_real": max((day_uid_date(u) for u in events if u.startswith("skyroster-day-")), default=None)}
 
 
-def digest_lines(base, events, today8, proj_days):
-    """(published month names, lines) - net differences between the snapshot and now, from today on"""
-    before = {u: e for u, e in base["events"].items() if e["start"][:8] >= today8}
-    now = {u: e for u, e in events.items() if e["start"][:8] >= today8}
-    last = base.get("last_real")
-    fresh = {} if not (last and proj_days) else {
-        day_uid_date(u): u for u in now if u.startswith("skyroster-day-") and u not in before and day_uid_date(u) > max(last, today8)}
-    when = lambda e: e and (e["summary"], e["start"], e["end"], e["allday"])
-    lines = []
-    for u in sorted(set(before) | set(now), key=lambda u: (now.get(u) or before.get(u))["start"]):
-        a, b = before.get(u), now.get(u)
-        if u in fresh.values() or when(a) == when(b):
+# The summaries compare DAY by DAY, not event by event (user 2026-12-28): a 3-day DA leave is one
+# calendar event and the shifts it replaces are gone - per event that read "— → DA" once and
+# "T14 → —" per day; per day it is "T14 → DA" on each day. A day's code: its all-day leave/duty
+# events if any (a multi-day one on every day it covers), else its roster day (shift or day off -
+# a night on the roster day it belongs to, as SkyRoster files it); timed requests are added
+# ("M08 + X"). No code at all: "?" (never seen - a day always has one).
+
+def day_codes(events, today8):
+    """{YYYYMMDD: {"req": [...], "shift": [...], "timed": [...]}} for today on."""
+    out = {}
+    for u, e in events.items():
+        if u.startswith("skyroster-proj-"):
             continue
-        same = bool(a and b and a["summary"] == b["summary"])
-        lines.append(f"{day_of(b or a)}: {label(a, same)} → {label(b, same)}")
-    names, pub = published_summary({d: now[u]["summary"] for d, u in fresh.items()}, proj_days) if fresh else ([], [])
-    return names, lines, pub
+        if u.startswith("skyroster-day-"):
+            kind, days = "shift", [day_uid_date(u)]
+        elif e["allday"]:
+            kind, days, d = "req", [], e["start"][:8]
+            last = (e.get("end") or "")[:8]
+            while True:
+                days.append(d)
+                d = time.strftime("%Y%m%d", time.localtime(time.mktime(time.strptime(d + " 12", "%Y%m%d %H")) + 86400))
+                if not last or d >= last:          # all-day DTEND is exclusive
+                    break
+        else:
+            kind, days = "timed", [e["start"][:8]]
+        for d in days:
+            if d >= today8:
+                out.setdefault(d, {}).setdefault(kind, []).append(e)
+    return out
+
+
+def day_text(entry, with_times):
+    parts = sorted(entry.get("req") or entry.get("shift") or [], key=lambda e: e["start"])
+    parts += sorted(entry.get("timed", []), key=lambda e: e["start"])
+    return " + ".join(label(e, with_times) for e in parts) or "?"
+
+
+def digest_changes(base, events, today8, proj_days):
+    """Net differences between the snapshot and now, from today on ->
+    dict(days=[(YYYYMMDD, before, after)], published=published_diff(...), names, proj=bool)."""
+    before = {u: e for u, e in base["events"].items() if _reaches(e, today8)}
+    now = {u: e for u, e in events.items() if _reaches(e, today8)}
+    last = base.get("last_real")
+    # a newly published month: its days are new roster days after the last one we had
+    fresh = {} if not last else {
+        day_uid_date(u): now[u]["summary"] for u in now
+        if u.startswith("skyroster-day-") and u not in before and day_uid_date(u) > max(last, today8)}
+    a, b = day_codes(before, today8), day_codes(now, today8)
+    days = []
+    for d in sorted(set(a) | set(b)):
+        if d in fresh:
+            continue
+        ta, tb = day_text(a.get(d, {}), True), day_text(b.get(d, {}), True)
+        if ta == tb:
+            continue
+        ca, cb = day_text(a.get(d, {}), False), day_text(b.get(d, {}), False)
+        days.append((d, ta, tb) if ca == cb else (d, ca, cb))   # times only when the code is the same
+    published = published_diff(fresh, proj_days) if fresh else []
+    return dict(days=days, published=published, proj=bool(proj_days),
+                names=[f"{PT_MONTH[int(m[4:]) - 1]} {m[:4]}" for m, _, _ in published])
+
+
+def digest_lines(base, events, today8, proj_days):
+    """The email's (published month names, change lines, published lines)."""
+    ch = digest_changes(base, events, today8, proj_days)
+    lines = [f"{pt_day(d)}: {x} → {y}" for d, x, y in ch["days"]]
+    pub = []
+    for (m, days, diff), name in zip(ch["published"], ch["names"]):
+        n = len(days)
+        if not ch["proj"]:
+            pub.append(f"{name.capitalize()}: escala publicada ({n} dia{'s' if n != 1 else ''})")
+            continue
+        pub.append(f"{name.capitalize()}: igual ao previsto" if not diff else
+                   f"{name.capitalize()}: {len(diff)} de {n} dias diferentes do previsto")
+        pub += [f"{pt_day(d)}: {'previsto ' + want if want else 'sem previsão'} → {got}" for d, want, got in diff]
+    return ch["names"], lines, pub, ch
+
+
+def whatsapp_text(ch, today8):
+    """The WhatsApp version (user 2026-12-28): minimal, like the event descriptions - no greeting,
+    no footer, no "since"; "Alterado:" + one line per day, then each published month."""
+    out = []
+    if ch["days"]:
+        out += ["Alterado:", *(f"{pt_day(d)} · {x} → {y}" for d, x, y in ch["days"])]
+    for m, days, diff in ch["published"]:
+        mon = PT_MONTH[int(m[4:]) - 1] + (f" {m[:4]}" if m[:4] != today8[:4] else "")
+        if out:
+            out.append("")
+        if not ch["proj"]:
+            out.append(f"Escala de {mon} publicada")
+        elif not diff:
+            out.append(f"Escala de {mon} publicada · igual ao previsto")
+        else:
+            out.append(f"Escala de {mon} publicada · {len(diff)} dia{'s' if len(diff) != 1 else ''} "
+                       f"diferente{'s' if len(diff) != 1 else ''} do previsto")
+            out += [f"{pt_day(d)} · {'previsto ' + want if want else 'sem previsão'} → {got}" for d, want, got in diff]
+    return "\n".join(out)
 
 
 def cmd_digest(dry=False, only=None):
@@ -1701,8 +1795,10 @@ def cmd_digest(dry=False, only=None):
             print(f"{p['key']}: first snapshot - emails from the next run on")
             continue
         base = json.loads(bf.read_text())
-        names, lines, pub = digest_lines(base, st["events"], today8, (p.get("projection") or {}).get("days") or {})
+        names, lines, pub, ch = digest_lines(base, st["events"], today8, (p.get("projection") or {}).get("days") or {})
         if lines or pub:
+            # the WhatsApp text: generated next to the email, not sent yet (only to the journal)
+            print(f"--- {p['key']}: whatsapp (not sent):\n{whatsapp_text(ch, today8)}\n")
             t = time.localtime(base.get("taken", now))
             subject = " · ".join(([f"Escala publicada ({', '.join(names)})"] if pub else [])
                                  + ([f"Escala alterada ({len(lines)})"] if lines else []))
