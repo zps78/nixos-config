@@ -176,6 +176,22 @@
                       };
                     };
                   })
+                  # OnlyOffice's converter (x2t) builds against nodejs-slim's V8.
+                  # nixpkgs moved nodejs-slim 24 -> 26 (2026-12-26), and Node 26's
+                  # V8 no longer has v8::Context::GetIsolate(), which
+                  # doctrenderer's js_internal/v8/inspector still calls -> the
+                  # Document Server fails to build. Keep x2t on Node 24 while
+                  # OnlyOffice is 10.0.0; a version bump turns this off - check
+                  # it builds on 26, then delete this.
+                  (final: prev: {
+                    onlyoffice-documentserver =
+                      if prev.onlyoffice-documentserver.version == "10.0.0"
+                      then prev.onlyoffice-documentserver.override {
+                        callPackage = fn: args:
+                          final.callPackage fn (args // { nodejs-slim = final.nodejs-slim_24; });
+                      }
+                      else prev.onlyoffice-documentserver;
+                  })
                 ];
 
                 home-manager.useGlobalPkgs = true;

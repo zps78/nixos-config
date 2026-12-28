@@ -16,7 +16,7 @@
 #     the container (StopWhenUnneeded) stops with it, freeing the GPU.
 # API key: Strata generates one into /data on first start; show it with
 #   sudo podman exec strata strata launch --show-key --preset docker
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, options, ... }:
 
 let
   port = 8091;            # public (LAN/tailnet) - the socket
@@ -109,6 +109,12 @@ in
       '';
     };
   };
+
+  # gixy origins: reflecting $http_origin is the point of strata-cors (any
+  # page using the API from a browser); 127.0.0.1-only, API key still
+  # required. Defaults kept: a definition here replaces the option default.
+  services.nginx.checkConfig.skips =
+    options.services.nginx.checkConfig.skips.default ++ [ "origins" ];
 
   networking.firewall.interfaces.enp4s0.allowedTCPPorts = [ port ];   # tailscale0 is trusted already
 

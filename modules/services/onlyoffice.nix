@@ -17,7 +17,7 @@
 # Secrets (agenix, created by the user):
 #   jwtAgeFile    one line, the JWT secret (also given to Quantum)
 #   nonceAgeFile  one nginx line:  set $secure_link_secret "<random>";
-{ config, lib, ... }:
+{ config, lib, options, ... }:
 
 let
   cfg = config.myServices.onlyoffice;
@@ -81,9 +81,20 @@ in
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header Upgrade $http_upgrade;
+        # the server-level proxy_set_header above stops nginx inheriting the
+        # http-level ones (recommendedProxySettings) - repeat them (gixy
+        # proxy_set_header_redefinition)
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Server $hostname;
         proxy_set_header Connection $connection_upgrade;
       '';
     };
+
+    # gixy proxy_pass_normalized: flags the nixpkgs onlyoffice module's own
+    # regex locations (proxy_pass ...$2$3), not ours. Defaults kept: a
+    # definition here replaces the option default.
+    services.nginx.checkConfig.skips =
+      options.services.nginx.checkConfig.skips.default ++ [ "proxy_pass_normalized" ];
 
     services.rabbitmq.listenAddress = "127.0.0.1";
 
