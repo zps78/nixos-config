@@ -168,4 +168,8 @@ in
   # (JSON: portal URLs, what to open).
   "uniwatch-login.age".publicKeys = [ zp-personal kraken-host ];
   "uniwatch-config.age".publicKeys = [ zp-personal kraken-host ];
+
+  # kraken's WhatsApp linked device (hosts/kraken/gowa.nix): its REST API's basic auth,
+  # one line APP_BASIC_AUTH=user:password (systemd EnvironmentFile).
+  "gowa-env.age".publicKeys = [ zp-personal kraken-host ];
 }
