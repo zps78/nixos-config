@@ -157,6 +157,25 @@
                       then inputs.nixpkgs-master.legacyPackages.${system}.tailscale
                       else prev.tailscale;
                   })
+                  # HandBrake patches its own ffmpeg with contrib/ffmpeg/A*.patch;
+                  # ffmpeg 8.1.4 already contains A26 (movenc
+                  # mov_create_dvd_sub_decoder_specific_info fix), so applying it
+                  # again fails ("Reversed (or previously applied) patch") and
+                  # HandBrake fails to build (nixpkgs unstable + master, 2026-12-27).
+                  # Drops A26 from the patched ffmpeg; a no-op once nixpkgs
+                  # drops it too - then delete this.
+                  (final: prev: {
+                    handbrake = prev.handbrake.override {
+                      ffmpeg_8-full = prev.ffmpeg_8-full // {
+                        overrideAttrs = f: prev.ffmpeg_8-full.overrideAttrs (old:
+                          let new = f old; in new // {
+                            patches = builtins.filter
+                              (p: !nixpkgs.lib.hasInfix "/A26-" (toString p))
+                              (new.patches or [ ]);
+                          });
+                      };
+                    };
+                  })
                 ];
 
                 home-manager.useGlobalPkgs = true;

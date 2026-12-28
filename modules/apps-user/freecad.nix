@@ -10,7 +10,11 @@ let
   # so it needs no packaging of its own.
   freecad-mcp-server = pkgs.python3Packages.buildPythonApplication {
     pname = "freecad-mcp";
-    version = "0.1.26";
+    # Read from the source, not hardcoded: a flake update moves the input,
+    # and pythonMetadataCheckPhase fails the build when this disagrees with
+    # the wheel. Upstream's hatch version source is the addon's package.xml.
+    version = builtins.head (builtins.match ".*<version>([^<]+)</version>.*"
+      (builtins.readFile "${inputs.freecad-mcp}/addon/FreeCADMCP/package.xml"));
     pyproject = true;
     src = inputs.freecad-mcp;
     build-system = [ pkgs.python3Packages.hatchling ];
