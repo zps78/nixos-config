@@ -1753,23 +1753,20 @@ def digest_lines(base, events, today8, proj_days):
 
 def whatsapp_text(ch, today8):
     """The WhatsApp version (user 2026-12-28): minimal, like the event descriptions - no greeting,
-    no footer, no "since"; "Alterado:" + one line per day, then each published month."""
-    out = []
+    no footer, no "since". Blocks, one blank line between them, lines within a block consecutive:
+        Alterado:                      Fevereiro publicado
+        Sex 08 jan · T14 → DA          Alterado:
+        Sáb 09 jan · M08 → DA          Ter 02 fev · M08 → T14     (projected -> published)
+    A published month with no projection, or just as projected: its first line only."""
+    blocks = []
     if ch["days"]:
-        out += ["Alterado:", *(f"{pt_day(d)} · {x} → {y}" for d, x, y in ch["days"])]
+        blocks.append(["Alterado:", *(f"{pt_day(d)} · {x} → {y}" for d, x, y in ch["days"])])
     for m, days, diff in ch["published"]:
-        mon = PT_MONTH[int(m[4:]) - 1] + (f" {m[:4]}" if m[:4] != today8[:4] else "")
-        if out:
-            out.append("")
-        if not ch["proj"]:
-            out.append(f"Escala de {mon} publicada")
-        elif not diff:
-            out.append(f"Escala de {mon} publicada · igual ao previsto")
-        else:
-            out.append(f"Escala de {mon} publicada · {len(diff)} dia{'s' if len(diff) != 1 else ''} "
-                       f"diferente{'s' if len(diff) != 1 else ''} do previsto")
-            out += [f"{pt_day(d)} · {'previsto ' + want if want else 'sem previsão'} → {got}" for d, want, got in diff]
-    return "\n".join(out)
+        b = [f"{PT_MONTH[int(m[4:]) - 1].capitalize()} publicado"]
+        if ch["proj"] and diff:
+            b += ["Alterado:", *(f"{pt_day(d)} · {want or '?'} → {got}" for d, want, got in diff)]
+        blocks.append(b)
+    return "\n\n".join("\n".join(b) for b in blocks)
 
 
 def cmd_digest(dry=False, only=None):
