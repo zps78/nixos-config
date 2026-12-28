@@ -1753,20 +1753,22 @@ def digest_lines(base, events, today8, proj_days):
 
 def whatsapp_text(ch, today8):
     """The WhatsApp version (user 2026-12-28): minimal, like the event descriptions - no greeting,
-    no footer, no "since". Blocks, one blank line between them, lines within a block consecutive:
-        Alterado:                      Fevereiro publicado
-        Sex 08 jan · T14 → DA          Alterado:
-        Sáb 09 jan · M08 → DA          Ter 02 fev · M08 → T14     (projected -> published)
-    A published month with no projection, or just as projected: its first line only."""
+    no footer, no "since". One block per month, a blank line between blocks:
+        Δ Jan                          (changed days of a month already published)
+        Sex 08 · T14 → DA
+        Sáb 09 · M08 → DA
+
+        + Fev                          (a newly published month; then only the days that differ
+        Ter 02 · M08 → T14              from the projected rotation, projected -> published)
+    Months in order, a month's Δ block before its + block."""
+    mon = lambda m: PT_MON[int(m[4:]) - 1].capitalize()
+    day = lambda d: pt_day(d).rsplit(" ", 1)[0]                     # "Sex 08 jan" -> "Sex 08"
     blocks = []
-    if ch["days"]:
-        blocks.append(["Alterado:", *(f"{pt_day(d)} · {x} → {y}" for d, x, y in ch["days"])])
+    for m in sorted({d[:6] for d, _, _ in ch["days"]}):
+        blocks.append((m, 0, [f"Δ {mon(m)}", *(f"{day(d)} · {x} → {y}" for d, x, y in ch["days"] if d[:6] == m)]))
     for m, days, diff in ch["published"]:
-        b = [f"{PT_MONTH[int(m[4:]) - 1].capitalize()} publicado"]
-        if ch["proj"] and diff:
-            b += ["Alterado:", *(f"{pt_day(d)} · {want or '?'} → {got}" for d, want, got in diff)]
-        blocks.append(b)
-    return "\n\n".join("\n".join(b) for b in blocks)
+        blocks.append((m, 1, [f"+ {mon(m)}", *(f"{day(d)} · {want or '?'} → {got}" for d, want, got in diff if ch["proj"])]))
+    return "\n\n".join("\n".join(b) for _, _, b in sorted(blocks, key=lambda x: x[:2]))
 
 
 def cmd_digest(dry=False, only=None):
