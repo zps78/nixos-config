@@ -7,7 +7,7 @@
 #
 # Loopback only (127.0.0.1:3020), basic auth (secrets/gowa-env.age: APP_BASIC_AUTH=user:pass),
 # no web UI (gowa would fetch its HTML from GitHub at run time), no MCP endpoint, no media
-# downloads. One device, id "skyroster"; the name the phone shows under linked devices: "SkyRoster".
+# downloads. One device, id "skyroster"; the name the phone shows under linked devices: "SkyRostarr".
 #
 #   sudo gowa pair 351XXXXXXXXX     link: prints an 8-character code -> on the phone, WhatsApp >
 #                                   Linked devices > Link a device > "Link with phone number instead"
@@ -71,7 +71,7 @@ in
       ExecStart = lib.concatStringsSep " " [
         "${gowa}/bin/gowa rest"
         "--host 127.0.0.1 --port ${port}"
-        "--os SkyRoster"                  # the name under Linked devices on the phone
+        "--os SkyRostarr"                  # the name under Linked devices on the phone
         "--ui-enabled=false --mcp-enabled=false"
         "--auto-download-media=false --auto-reject-call=true"
         "--timezone Europe/Lisbon"

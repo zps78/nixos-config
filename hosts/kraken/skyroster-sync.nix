@@ -1,6 +1,6 @@
 # ../../hosts/kraken/skyroster-sync.nix
 #
-# Work roster (SkyRoster) -> Nextcloud calendar "SkyRoster" (URL .../calendars/zp/roster/;
+# Work roster (SkyRoster) -> Nextcloud calendar "SkyRostarr" (URL .../calendars/zp/roster/;
 # display name; "NAV" is kept for the work Outlook calendar) (2026-12-17). At 03, 06, hourly 08-20 and 22 for everyone (today-7..+60 days)
 # and at midnight (1st of the month 3 months back ..+365 days, rolling; corrections + leave far ahead):
 # fetch my roster (shifts, days off, approved/pending leave and duties) and

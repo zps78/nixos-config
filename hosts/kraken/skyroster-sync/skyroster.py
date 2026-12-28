@@ -973,7 +973,7 @@ class CalDAV:
         if st == 404:
             self.req("MKCALENDAR", self.cal, f"""<?xml version="1.0" encoding="utf-8"?>
 <c:mkcalendar xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:set><d:prop>
-<d:displayname>{os.environ.get("SKYROSTER_CALENDAR_NAME", "SkyRoster")}</d:displayname>
+<d:displayname>{os.environ.get("SKYROSTER_CALENDAR_NAME", "SkyRostarr")}</d:displayname>
 <c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set>
 </d:prop></d:set></c:mkcalendar>""", {"Content-Type": "application/xml"})
             print("created calendar", self.cal)
@@ -1117,7 +1117,7 @@ class GoogleCal:
     def ev_path(self, eid=""):
         return f"/calendars/{urllib.parse.quote(self.cal, safe='')}/events" + (f"/{eid}" if eid else "")
 
-    DESC = "Escala SkyRoster (sincronizada automaticamente)"
+    DESC = "Escala SkyRoster, sincronizada automaticamente pelo SkyRostarr"   # the tool's name (user 2026-12-28)
 
     def description(self):
         # the address to share it with, when known (user 2026-12-24: easier to share later)
@@ -1130,7 +1130,7 @@ class GoogleCal:
 
     def ensure_calendar(self):
         want = self.description()
-        name = self.p.get("calendar") or f"SkyRoster-{self.p['key']}"
+        name = self.p.get("calendar") or f"SkyRostarr-{self.p['key']}"
         if self.cal:                    # known: trust it - our_hrefs() recreates it if the listing says 404
             info = json.loads(self.idfile.read_text())
             # description and name: set once, again only when the config changes them
@@ -1707,7 +1707,7 @@ def cmd_digest(dry=False, only=None):
             subject = " · ".join(([f"Escala publicada ({', '.join(names)})"] if pub else [])
                                  + ([f"Escala alterada ({len(lines)})"] if lines else []))
             first = p["name"].split()[0]
-            cal = p.get("calendar") or f"SkyRoster-{p['key']}"
+            cal = p.get("calendar") or f"SkyRostarr-{p['key']}"
             text = "\n".join([f"Olá {first},", "",
                               *([f"Alterações na escala desde {pt_day(time.strftime('%Y%m%d', t))} às {time.strftime('%H:%M', t)}:", "", *lines, ""] if lines else []),
                               *([*pub, ""] if pub else []),
