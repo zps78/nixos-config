@@ -1679,9 +1679,16 @@ def digest_snapshot(events, today8):
 # events if any (a multi-day one on every day it covers), else its roster day (shift or day off -
 # a night on the roster day it belongs to, as SkyRoster files it); timed requests are added
 # ("M08 + X"). No code at all: "?" (never seen - a day always has one).
+# Pending requests ("Mo (pendente)") replace nothing - the shift stays until SkyRoster approves
+# them, and then the shift goes (user 2026-12-28). So they are kept apart:
+#   new pending request          "Dom 17: [+] Mo (pendente)"
+#   gone (refused, cancelled,    "Dom 17: [-] Mo (pendente)"      (user 2026-12-28: [+]/[-], no guessing
+#   withdrawn)                                                      what a refusal looks like)
+#   approved (the shift goes)    "Dom 17: Mo (pendente) → Mo"     - the shift's removal not mentioned
+PENDING = " (pendente)"
 
 def day_codes(events, today8):
-    """{YYYYMMDD: {"req": [...], "shift": [...], "timed": [...]}} for today on."""
+    """{YYYYMMDD: {"req": [...], "shift": [...], "timed": [...], "pend": [...]}} for today on."""
     out = {}
     for u, e in events.items():
         if u.startswith("skyroster-proj-"):
@@ -1698,21 +1705,40 @@ def day_codes(events, today8):
                     break
         else:
             kind, days = "timed", [e["start"][:8]]
+        if e["summary"].endswith(PENDING):
+            kind = "pend"
         for d in days:
             if d >= today8:
                 out.setdefault(d, {}).setdefault(kind, []).append(e)
     return out
 
 
-def day_text(entry, with_times):
+def day_view(entry, with_times):
+    """(the day's code, (its pending requests, ...))"""
     parts = sorted(entry.get("req") or entry.get("shift") or [], key=lambda e: e["start"])
     parts += sorted(entry.get("timed", []), key=lambda e: e["start"])
-    return " + ".join(label(e, with_times) for e in parts) or "?"
+    pend = sorted(entry.get("pend", []), key=lambda e: e["start"])
+    return " + ".join(label(e, with_times) for e in parts) or "?", tuple(label(e, with_times) for e in pend)
+
+
+def day_change(a, b):
+    """The line's text for one day, a/b = day_view before/after; None = no change."""
+    (ba, pa), (bb, pb) = a, b
+    if a == b:
+        return None
+    added, gone, out = [x for x in pb if x not in pa], [x for x in pa if x not in pb], []
+    if ba != bb:
+        if gone and bb == " + ".join(x.replace(PENDING, "") for x in gone):
+            out.append(f"{' + '.join(gone)} → {bb}")   # approved: the shift it replaces goes unmentioned
+            gone = []
+        else:
+            out.append(f"{ba} → {bb}")
+    return " ".join(out + [f"[-] {x}" for x in gone] + [f"[+] {x}" for x in added])
 
 
 def digest_changes(base, events, today8, proj_days):
     """Net differences between the snapshot and now, from today on ->
-    dict(days=[(YYYYMMDD, before, after)], published=published_diff(...), names, proj=bool)."""
+    dict(days=[(YYYYMMDD, text)], published=published_diff(...), names, proj=bool)."""
     before = {u: e for u, e in base["events"].items() if _reaches(e, today8)}
     now = {u: e for u, e in events.items() if _reaches(e, today8)}
     last = base.get("last_real")
@@ -1725,11 +1751,11 @@ def digest_changes(base, events, today8, proj_days):
     for d in sorted(set(a) | set(b)):
         if d in fresh:
             continue
-        ta, tb = day_text(a.get(d, {}), True), day_text(b.get(d, {}), True)
+        ta, tb = day_view(a.get(d, {}), True), day_view(b.get(d, {}), True)
         if ta == tb:
             continue
-        ca, cb = day_text(a.get(d, {}), False), day_text(b.get(d, {}), False)
-        days.append((d, ta, tb) if ca == cb else (d, ca, cb))   # times only when the code is the same
+        ca, cb = day_view(a.get(d, {}), False), day_view(b.get(d, {}), False)
+        days.append((d, day_change(ta, tb) if ca == cb else day_change(ca, cb)))   # times only when the codes match
     published = published_diff(fresh, proj_days) if fresh else []
     return dict(days=days, published=published, proj=bool(proj_days),
                 names=[f"{PT_MONTH[int(m[4:]) - 1]} {m[:4]}" for m, _, _ in published])
@@ -1738,7 +1764,7 @@ def digest_changes(base, events, today8, proj_days):
 def digest_lines(base, events, today8, proj_days):
     """The email's (published month names, change lines, published lines)."""
     ch = digest_changes(base, events, today8, proj_days)
-    lines = [f"{pt_day(d)}: {x} → {y}" for d, x, y in ch["days"]]
+    lines = [f"{pt_day(d)}: {t}" for d, t in ch["days"]]
     pub = []
     for (m, days, diff), name in zip(ch["published"], ch["names"]):
         n = len(days)
@@ -1764,8 +1790,8 @@ def whatsapp_text(ch, today8):
     mon = lambda m: PT_MON[int(m[4:]) - 1].capitalize()
     day = lambda d: pt_day(d).rsplit(" ", 1)[0]                     # "Sex 08 jan" -> "Sex 08"
     blocks = []
-    for m in sorted({d[:6] for d, _, _ in ch["days"]}):
-        blocks.append((m, 0, [f"Δ {mon(m)}", *(f"{day(d)}: {x} → {y}" for d, x, y in ch["days"] if d[:6] == m)]))
+    for m in sorted({d[:6] for d, _ in ch["days"]}):
+        blocks.append((m, 0, [f"Δ {mon(m)}", *(f"{day(d)}: {t}" for d, t in ch["days"] if d[:6] == m)]))
     for m, days, diff in ch["published"]:
         blocks.append((m, 1, [f"+ {mon(m)}", *(f"{day(d)}: {want or '?'} → {got}" for d, want, got in diff if ch["proj"])]))
     return "\n\n".join("\n".join(b) for _, _, b in sorted(blocks, key=lambda x: x[:2]))
