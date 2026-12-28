@@ -518,8 +518,8 @@ def nice_name(n):
 
 def trade_tags(date):
     """['⇄ Ana Silva · T14 → T16', ...] for a roster date, in the order they were approved.
-    ⇄ instead of "Troca com" (user 2026-12-28); no name known: '⇄ T14 → T16'."""
-    return [f"⇄ {who + ' · ' if who else ''}{a} → {b}" for _, who, a, b, _t in sorted(X.trades.get(date[:10], []))]
+    ⇄ instead of "Troca com" (user 2026-12-28); no name known: '⇄ · T14 → T16'."""
+    return [f"⇄ {who + ' ' if who else ''}· {a} → {b}" for _, who, a, b, _t in sorted(X.trades.get(date[:10], []))]
 
 
 def first_given_type(date):
