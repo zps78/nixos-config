@@ -712,7 +712,7 @@ def shift_events(days):
                 tt = trade_tags(sh["date"])    # a day off you got through a trade says so
                 color, cls = type_color(sh, "off")
                 ev[uid] = dict(summary=traded(code, tt or sh.get("swapped")), start=ymd(sh["date"]), end=None, allday=True,
-                               desc=with_name(" · ".join(tt), type_name(sh), code),   # trade note, then the type's name
+                               desc=with_name("\n".join(tt), type_name(sh), code),   # trade note, then the type's name
                                transp="TRANSPARENT", color=color, cls=cls)
             continue
         tags, splits = [], []
@@ -750,7 +750,7 @@ def shift_events(days):
             splits.append(ext)
         color, cls = work_color(splits) or ((COLORS["holiday"], "holiday") if holiday else type_color(sh, "shift"))
         ev[uid] = dict(summary=traded(code, sh.get("swapped")), start=hms(sh["startTime"]), end=hms(sh["endTime"]), allday=False,
-                       desc=with_name(" · ".join(tags), type_name(sh), code),   # TS/BHT, ⇄ trade, A/P, then the type's name
+                       desc=with_name("\n".join(tags), type_name(sh), code),   # one note per line (user 2026-12-28): TS/BHT, ⇄ trade, A/P, then the type's name
                        transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"),   # workplace: working shifts only
                        color=color, cls=cls)
     return ev
