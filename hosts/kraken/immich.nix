@@ -21,7 +21,33 @@
 let
   cudaPkgs = import pkgs.path {
     inherit (pkgs.stdenv.hostPlatform) system;
-    config = { allowUnfree = true; cudaSupport = true; };
+    # cudaCapabilities: kraken's RTX 4060 Ti is 8.9. The default is every
+    # supported arch (75..121, 10 of them), and CUDA isn't on cache.nixos.org,
+    # so onnxruntime's flash-attention kernels compiled ~10x over (2+ h after
+    # the 2026-12-26 flake update). A different GPU needs its value here.
+    config = { allowUnfree = true; cudaSupport = true; cudaCapabilities = [ "8.9" ]; };
+    overlays = [
+      (final: prev: {
+        # onnxruntime 1.32's CUDA provider (contrib_ops/cuda/moe/qmoe_offload.cc)
+        # includes nvtx3/nvToolsExt.h, and nixpkgs' recipe doesn't have
+        # cudaPackages.nvtx (2026-12-28). Header-only; harmless once nixpkgs adds it.
+        # Its CUDA postFixup also runs remove-references-to without having
+        # removeReferencesTo in nativeBuildInputs - same fate.
+        onnxruntime = prev.onnxruntime.overrideAttrs (old: {
+          buildInputs = (old.buildInputs or [ ]) ++ [ final.cudaPackages.nvtx ];
+          nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ final.removeReferencesTo ];
+        });
+        # torch is only a test input of onnx-ir, onnxscript and safetensors (immich-ml deps); with
+        # cudaSupport the tests alone meant a multi-hour CUDA torch build.
+        pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
+          (pyfinal: pyprev: {
+            onnx-ir = pyprev.onnx-ir.overridePythonAttrs { doCheck = false; };
+            onnxscript = pyprev.onnxscript.overridePythonAttrs { doCheck = false; };
+            safetensors = pyprev.safetensors.overridePythonAttrs { doCheck = false; };
+          })
+        ];
+      })
+    ];
   };
 
   restored = true;    # 2026-11-29: dump from karma 11-26 02:00 restored (43004 assets)
