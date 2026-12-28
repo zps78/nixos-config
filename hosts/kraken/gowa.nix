@@ -77,8 +77,13 @@ in
         "--timezone Europe/Lisbon"
       ];
       EnvironmentFile = config.age.secrets.gowa-env.path;
+      # its own spacing of sends (less like a spam bot). Lists count UTC days from pairing, the last
+      # value repeats: a new number warms up (one message a day per colleague with changes, ~35 at most)
       Environment = [
-        "WHATSAPP_SEND_PACING_ENABLED=true"   # its own spacing of sends (less like a spam bot)
+        "WHATSAPP_SEND_PACING_ENABLED=true"
+        "WHATSAPP_SEND_PACING_PER_MINUTE=6"
+        "WHATSAPP_SEND_PACING_DAILY_LIMITS=10,20,30,50"
+        "WHATSAPP_SEND_PACING_NEW_CHAT_LIMITS=5,10,15,25,40"   # first message to someone new
       ];
       # relative paths (statics/, storages/whatsapp.db) live in the state dir
       WorkingDirectory = "/var/lib/gowa";
