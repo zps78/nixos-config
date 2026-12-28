@@ -37,6 +37,7 @@
 
   myHardware = {
     bluetooth.enable                             = true;                       # enable bluetooth on this host
+    bluetooth.class                              = "0x00010c";                 # Computer/Laptop (chassis "convertible" would advertise Misc)
     fingerprint.enable                           = true;                       # enable fingerprint on this host
     memtest.enable                               = false;                      # MemTest86+ entry in the systemd-boot menu
     wwan.enable                                  = true;                       # enable wwan mhi driver and install modem manager
