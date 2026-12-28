@@ -517,8 +517,9 @@ def nice_name(n):
 
 
 def trade_tags(date):
-    """['Troca com Ana Silva · T14 → T16', ...] for a roster date, in the order they were approved."""
-    return [f"Troca{' com ' + who if who else ''} · {a} → {b}" for _, who, a, b, _t in sorted(X.trades.get(date[:10], []))]
+    """['⇄ Ana Silva · T14 → T16', ...] for a roster date, in the order they were approved.
+    ⇄ instead of "Troca com" (user 2026-12-28); no name known: '⇄ T14 → T16'."""
+    return [f"⇄ {who + ' · ' if who else ''}{a} → {b}" for _, who, a, b, _t in sorted(X.trades.get(date[:10], []))]
 
 
 def first_given_type(date):
@@ -542,7 +543,7 @@ PLAIN_TYPES = re.compile(CFG.get("plain_types", r"(Manhã|Tarde|Noite)( \d)? \d\
 # regular work, SkyRoster shades M/T/N apart) - and shifts worked through a work request painted
 # by who pays them, as SkyRoster does: any TS (overtime, also partly BHT or an A/P paid as TS) =
 # yellow > BHT only = red > a shift on an observed holiday = peach (sandybrown; user 2026-12-24).
-# Trades keep the shift's colour (the description says Troca), duties
+# Trades keep the shift's colour (the title says ⇄), duties
 # keep their type's colour (the description says TS/BHT).
 # Events carry the hex as SkyRoster has it plus a class (cls); each calendar converts: Nextcloud
 # to the nearest CSS3 name, Google by class or its nearest palette colour (GoogleCal.color).
@@ -679,7 +680,7 @@ def traded(code, swapped):
     return f"{code} {TRADE_MARK}" if swapped and TRADE_MARK else code
 
 
-# Descriptions: first what we put together from SkyRoster's data (TS/BHT hours, Troca com ...,
+# Descriptions: first what we put together from SkyRoster's data (TS/BHT hours, ⇄ <colleague> ...,
 # A/P), then on its own line the type's name as SkyRoster has it ("Descanso Semanal",
 # "742 - Férias Operacionais", "Manhã Formação") - except the plain rotation shifts (PLAIN_TYPES),
 # whose name only repeats code and times.
@@ -742,14 +743,14 @@ def shift_events(days):
             mins = sh.get("workMinutes")
             tags.insert(0, f"Feriado {mins / 60:g}h" if mins else "Feriado")
         if sh.get("swapped"):
-            tags += trade_tags(sh["date"]) or ["Troca"]
+            tags += trade_tags(sh["date"])     # no details: nothing - the title already says ⇄
         ext = X.ext.get((sh.get("id") or "").upper()) or X.ext.get(sh["startTime"][:16])
         if ext and any(ext):
             tags.append("A/P " + pay(*ext))   # antecipação/prolongamento (shift extension)
             splits.append(ext)
         color, cls = work_color(splits) or ((COLORS["holiday"], "holiday") if holiday else type_color(sh, "shift"))
         ev[uid] = dict(summary=traded(code, sh.get("swapped")), start=hms(sh["startTime"]), end=hms(sh["endTime"]), allday=False,
-                       desc=with_name(" · ".join(tags), type_name(sh), code),   # TS/BHT, troca, A/P, then the type's name
+                       desc=with_name(" · ".join(tags), type_name(sh), code),   # TS/BHT, ⇄ trade, A/P, then the type's name
                        transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"),   # workplace: working shifts only
                        color=color, cls=cls)
     return ev
