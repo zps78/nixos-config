@@ -908,23 +908,50 @@ def to_ics(uid, e):
 
 # ---------------------------------------------------------------- Nextcloud (CalDAV, stdlib only)
 
-# A timed event crossing midnight (night shifts: N22 22:00 -> 08:00) goes to the calendar as two
-# events, one up to midnight and one from it (user 2026-12-24: Google first, then Nextcloud too -
-# "looks better"). The second half's UID is ours + SPLIT; state, diffing and alerts still see one.
+# A timed event crossing midnight (night shifts: N22 22:00 -> 08:00) is drawn per person as the
+# config's "night_view" says (in "me", in a "people" entry, or top-level for everyone):
+#   "whole"           one event 22:00 -> 08:00, as SkyRoster has it
+#   "split"           two events, up to midnight and from it (default: user 2026-12-24, Google
+#                     first, then Nextcloud too - "looks better")
+#   "after-midnight"  only 00:00 -> 08:00 (user 2026-12-28: tidier on Google), the description
+#                     still says "22:00–08:00 (10h)" - the shift counts as its full length
+# Display only: state, diffing, alerts and the digest still see one event 22:00 -> 08:00.
+# The part from midnight has UID ours + SPLIT. complete() checks exactly the parts the mode
+# wants, so changing the mode rewrites the night events once (the other parts get deleted).
 SPLIT = "-after-midnight"
+NIGHT_VIEWS = ("whole", "split", "after-midnight")
 
 
-def split_parts(uid, e):
-    """[(uid, event)]: two halves split at midnight when a timed event runs into the next day."""
-    if not e["allday"]:
+def night_view(c):
+    """A person's night_view (their config entry), else the top-level one, else "split"."""
+    v = (c or {}).get("night_view") or CFG.get("night_view") or "split"
+    if v not in NIGHT_VIEWS:
+        raise RuntimeError(f"night_view {v!r}: must be one of {', '.join(NIGHT_VIEWS)}")
+    return v
+
+
+def split_parts(uid, e, view="split"):
+    """[(uid, event)] as the calendar gets them: a timed event running into the next day per view."""
+    if not e["allday"] and view != "whole":
         mid = time.strftime("%Y%m%dT000000", time.localtime(time.mktime(time.strptime(e["start"][:8] + " 12", "%Y%m%d %H")) + 86400))
         if e["start"] < mid < e["end"] and e["end"][:8] == mid[:8]:
-            return [(uid, {**e, "end": mid}), (uid + SPLIT, {**e, "start": mid})]
+            if view == "split":
+                return [(uid, {**e, "end": mid}), (uid + SPLIT, {**e, "start": mid})]
+            # clock times, not elapsed: a night across a DST change still counts as 22:00-08:00 = 10h
+            hm = lambda s: int(s[9:11]) * 60 + int(s[11:13])
+            span = f"{e['start'][9:11]}:{e['start'][11:13]}–{e['end'][9:11]}:{e['end'][11:13]} ({(hm(e['end']) - hm(e['start'])) % 1440 / 60:g}h)"
+            return [(uid + SPLIT, {**e, "start": mid, "desc": "\n".join(x for x in (span, e.get("desc")) if x)})]
     return [(uid, e)]
 
 
+def stale_parts(uid, parts):
+    """The UIDs of this event's parts the view doesn't want (left from another view)."""
+    return {uid, uid + SPLIT} - {u for u, _ in parts}
+
+
 class CalDAV:
-    def __init__(self):
+    def __init__(self, view="split"):
+        self.view = view
         self.base = os.environ.get("NEXTCLOUD_URL", "https://cloud.jpc.onl").rstrip("/")
         self.user = os.environ.get("NEXTCLOUD_USER", "zp")
         pw_file = os.environ.get("NEXTCLOUD_PASSWORD_FILE") or os.path.join(os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent"), "nextcloud")
@@ -963,12 +990,12 @@ class CalDAV:
         self.req("PUT", self.cal + uid + ".ics", ics, {"Content-Type": "text/calendar; charset=utf-8"})
 
     def put_event(self, uid, e):
-        parts = split_parts(uid, e)
+        parts = split_parts(uid, e, self.view)
         for u, pe in parts:
             self.put(u, to_ics(u, pe))
             self.have.add(u)
-        if len(parts) == 1:                    # no longer crossing midnight: drop a second half
-            self._delete(uid + SPLIT)
+        for u in stale_parts(uid, parts):      # no longer crossing midnight, or another view
+            self._delete(u)
 
     def delete(self, uid):
         self.req("DELETE", self.cal + uid + ".ics", ok=(200, 204, 404))
@@ -981,7 +1008,8 @@ class CalDAV:
             self.have.discard(uid)
 
     def complete(self, uid, e):
-        return all(u in self.have for u, _ in split_parts(uid, e))
+        parts = split_parts(uid, e, self.view)
+        return all(u in self.have for u, _ in parts) and not stale_parts(uid, parts) & self.have
 
 
 # ---------------------------------------------------------------- Google Calendar (colleagues)
@@ -1148,12 +1176,14 @@ class GoogleCal:
                 return out
             q["pageToken"] = page["nextPageToken"]
 
-    parts = staticmethod(split_parts)
+    def parts(self, uid, e):
+        return split_parts(uid, e, self.p.get("night_view", "split"))
 
     def complete(self, uid, e):
-        """both halves there, each in the colour we gave it"""
-        ok = True
-        for u, pe in self.parts(uid, e):
+        """exactly the parts the view wants, each in the colour we gave it"""
+        parts = self.parts(uid, e)
+        ok = not stale_parts(uid, parts) & self.ids.keys()
+        for u, pe in parts:
             if u not in self.ids:
                 ok = False
             elif self.colors.get(u) != self.color(pe):
@@ -1193,8 +1223,8 @@ class GoogleCal:
         parts = self.parts(uid, e)
         for u, pe in parts:
             self._put(u, pe)
-        if len(parts) == 1:                    # no longer crossing midnight: drop a second half
-            self._delete(uid + SPLIT)
+        for u in stale_parts(uid, parts):      # no longer crossing midnight, or another view
+            self._delete(u)
 
     def _put(self, uid, e):
         b = self.body(uid, e)
@@ -1439,14 +1469,15 @@ def my_id():
 
 def all_people(include_disabled=False):
     out = [dict(key="me", name="me", emp=(CFG.get("me") or {}).get("employee"), own=True, notify=True, sink="nextcloud", state=STATE_DIR,
-                projection=CFG.get("projection"))]
+                projection=CFG.get("projection"), night_view=night_view(CFG.get("me")))]
     for k, c in (CFG.get("people") or {}).items():
         if include_disabled or c.get("enabled", True):
             out.append(dict(key=k, name=c.get("name", k), emp=c["employee"], own=False, notify=False,
                             sink=c.get("sink", "google"), calendar=c.get("calendar"), email=c.get("email"), digest=c.get("digest", False),
                             onboard_priority=c.get("onboard_priority", 100), state=STATE_DIR / "people" / k,
                             projection=c.get("projection"),    # their own team's rotation, if given
-                            projection_off_only=c.get("projection_off_only", False)))
+                            projection_off_only=c.get("projection_off_only", False),
+                            night_view=night_view(c)))     # how night shifts are drawn (split_parts)
     return out
 
 
@@ -1508,14 +1539,14 @@ def cmd_sync(full=False, dry=False, person=None, history=False):
     gone = [u for u, e in oldev.items() if u not in new and may_delete(u, e)]
 
     if dry:
-        print(f"== {p['name']}")
+        print(f"== {p['name']} (night_view: {p['night_view']})")
         for u in sorted(new, key=lambda u: new[u]["start"]):
             e = new[u]
             print(f"{day_of(e)}  {label(e, True):<18} {e.get('color') or '':<7} {e.get('desc') or ''}")
         print(f"{len(new)} events {start}..{end}; would write {len(changed)}, delete {len(gone)}")
         return
 
-    dav = CalDAV() if p["sink"] == "nextcloud" else GoogleCal(p) if p["sink"] == "google" else None
+    dav = CalDAV(p["night_view"]) if p["sink"] == "nextcloud" else GoogleCal(p) if p["sink"] == "google" else None
     if dav is None:
         raise RuntimeError(f"unknown calendar type {p['sink']!r} for {p['key']}")
     dav.ensure_calendar()

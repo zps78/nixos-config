@@ -28,6 +28,9 @@
 #
 # The system-specific details (login server, client, API, shift types) are in
 # a private config, secrets/skyroster-config.age - not in this public repo.
+# Night shifts per person: "night_view" in "me" / a "people" entry (or top-level for everyone) =
+# "whole" (22:00-08:00 as SkyRoster has it), "split" (at midnight, the default) or
+# "after-midnight" (only 00:00-08:00, description keeps "22:00–08:00 (10h)"); display only.
 # The login asks for a long-lived (offline) session, renewed by every run; if
 # it's ever rejected the unit fails at once -> myServices.alerts sends
 # "skyroster-sync failed" with "... log in again: sudo skyroster-login". Other
