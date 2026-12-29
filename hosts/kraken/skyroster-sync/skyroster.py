@@ -1818,11 +1818,11 @@ def whatsapp_text(ch, today8):
     codes), else blank - then the change, the "before" codes padded so the arrows line up:
         Δ Jan                          (changed days of a month already published)
           Dom 10: ⇄ DC  → T14
-          Dom 17: + Mo (pendente)
-          Qua 13:   M08 → T14
+          Dom 17:  + Mo (pendente)
+          Qua 13:    M08 → T14
 
         + Fev                          (a newly published month: only the days that differ
-          Ter 02:   M08 → T14           from the projected rotation, projected -> published)
+          Ter 02:    M08 → T14          from the projected rotation, projected -> published)
     Months in order, a month's Δ block before its + block."""
     mon = lambda m: PT_MON[int(m[4:]) - 1].capitalize()
     day = lambda d: pt_day(d).rsplit(" ", 1)[0]                     # "Sex 08 jan" -> "Sex 08"
@@ -1834,7 +1834,10 @@ def whatsapp_text(ch, today8):
             mark = kind if kind in "+-" else "⇄" if "⇄" in f"{x or ''}{y}" else " "
             out.append((d, mark, untrade(x), untrade(y)))
         w = max((len(x) for _, _, x, _ in out if x is not None), default=0)
-        return [f"  {day(d)}: {mark} " + (y if x is None else f"{x.ljust(w)} → {y}") for d, mark, x, y in out]
+        # "⇄" shows about two columns wide in WhatsApp's monospace (user 2026-12-29): one more space
+        # before every other marker keeps the codes in line
+        return [f"  {day(d)}: {mark if mark == '⇄' else ' ' + mark} " + (y if x is None else f"{x.ljust(w)} → {y}")
+                for d, mark, x, y in out]
 
     blocks = []
     for m in sorted({d[:6] for d, _ in ch["days"]}):
