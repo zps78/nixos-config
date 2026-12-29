@@ -1,0 +1,51 @@
+/* Nextcloud (cloud.jpc.onl) in the Noctalia colours, for Zen - rendered by
+   Noctalia (templates.toml: zen_nextcloud), @imported by the Zen profile's
+   userContent after the community template (home/niri.nix). Nextcloud draws
+   from these CSS variables; set on every element with !important so its own
+   theme (and components that set them locally) can't win. The current
+   Noctalia mode (.default); Nextcloud's own light/dark only decides whether
+   its icons are inverted - keep it on "follow system". ONLYOFFICE documents
+   draw their own editor and stay as they are. */
+@-moz-document domain("cloud.jpc.onl") {
+  * {
+    --color-main-background:            {{ colors.surface.default.hex }} !important;
+    --color-main-background-translucent: color-mix(in srgb, {{ colors.surface.default.hex }} 70%, transparent) !important;
+    --color-main-background-blur:       color-mix(in srgb, {{ colors.surface.default.hex }} 80%, transparent) !important;
+    --color-background-plain:           {{ colors.background.default.hex }} !important;
+    --color-background-plain-text:      {{ colors.on_surface.default.hex }} !important;
+    --image-background:                 none !important;
+    --color-background-hover:           {{ colors.surface_container_high.default.hex }} !important;
+    --color-background-dark:            {{ colors.surface_container.default.hex }} !important;
+    --color-background-darker:          {{ colors.surface_container_highest.default.hex }} !important;
+    --color-placeholder-light:          {{ colors.surface_container_high.default.hex }} !important;
+    --color-placeholder-dark:           {{ colors.surface_container_highest.default.hex }} !important;
+
+    --color-main-text:                  {{ colors.on_surface.default.hex }} !important;
+    --color-text-maxcontrast:           {{ colors.on_surface_variant.default.hex }} !important;
+    --color-text-maxcontrast-default:   {{ colors.on_surface_variant.default.hex }} !important;
+    --color-text-maxcontrast-background-blur: {{ colors.on_surface_variant.default.hex }} !important;
+
+    --color-border:                     {{ colors.outline_variant.default.hex }} !important;
+    --color-border-dark:                {{ colors.outline.default.hex }} !important;
+    --color-border-maxcontrast:         {{ colors.outline.default.hex }} !important;
+    --color-scrollbar:                  {{ colors.outline_variant.default.hex }} transparent !important;
+
+    --color-primary:                    {{ colors.primary.default.hex }} !important;
+    --color-primary-text:               {{ colors.on_primary.default.hex }} !important;
+    --color-primary-hover:              color-mix(in srgb, {{ colors.primary.default.hex }} 85%, {{ colors.on_primary.default.hex }}) !important;
+    --color-primary-element:            {{ colors.primary.default.hex }} !important;
+    --color-primary-element-text:       {{ colors.on_primary.default.hex }} !important;
+    --color-primary-element-text-dark:  {{ colors.on_primary.default.hex }} !important;
+    --color-primary-element-hover:      color-mix(in srgb, {{ colors.primary.default.hex }} 85%, {{ colors.on_primary.default.hex }}) !important;
+    --color-primary-light:              {{ colors.primary_container.default.hex }} !important;
+    --color-primary-light-text:         {{ colors.on_primary_container.default.hex }} !important;
+    --color-primary-light-hover:        color-mix(in srgb, {{ colors.primary_container.default.hex }} 85%, {{ colors.on_primary_container.default.hex }}) !important;
+    --color-primary-element-light:      {{ colors.primary_container.default.hex }} !important;
+    --color-primary-element-light-text: {{ colors.on_primary_container.default.hex }} !important;
+    --color-primary-element-light-hover: color-mix(in srgb, {{ colors.primary_container.default.hex }} 85%, {{ colors.on_primary_container.default.hex }}) !important;
+
+    --color-error:                      {{ colors.error.default.hex }} !important;
+    --color-error-text:                 {{ colors.error.default.hex }} !important;
+    --color-box-shadow:                 color-mix(in srgb, {{ colors.shadow.default.hex }} 50%, transparent) !important;
+  }
+}

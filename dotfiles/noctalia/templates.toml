@@ -72,6 +72,12 @@ output_path = "$XDG_CACHE_HOME/noctalia/zen-browser/zen-userChrome.css"
 input_path = "templates/zen-userContent.css"
 output_path = "$XDG_CACHE_HOME/noctalia/zen-browser/zen-userContent.css"
 
+# Nextcloud's web interface (cloud.jpc.onl) in the same colours - our own
+# template, @imported after the one above (home/niri.nix)
+[theme.templates.user.zen_nextcloud]
+input_path = "templates/zen-nextcloud.css"
+output_path = "$XDG_CACHE_HOME/noctalia/zen-browser/zen-nextcloud.css"
+
 # F3D: models without their own colours (STL etc.) render in the theme's
 # primary colour instead of plain white, on the terminal background colour
 # (same token as Ghostty) instead of #333333. f3d reads user config.d files on

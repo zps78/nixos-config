@@ -297,6 +297,7 @@ in
     '';
     userContent = lib.mkBefore ''
       @import "${config.xdg.cacheHome}/noctalia/zen-browser/zen-userContent.css";
+      @import "${config.xdg.cacheHome}/noctalia/zen-browser/zen-nextcloud.css";
     '';
   };
 
@@ -447,6 +448,7 @@ in
     "noctalia/templates.toml".source              = ../dotfiles/noctalia/templates.toml;
     "noctalia/templates/oh-my-posh.json".source   = ../dotfiles/noctalia/templates/oh-my-posh.json;
     "noctalia/templates/f3d-color.json".source    = ../dotfiles/noctalia/templates/f3d-color.json;
+    "noctalia/templates/zen-nextcloud.css".source = ../dotfiles/noctalia/templates/zen-nextcloud.css;
 
     # Zen Browser templates, pinned from github:noctalia-dev/community-templates
     # (zen-browser/) - bump the rev and both hashes together.
