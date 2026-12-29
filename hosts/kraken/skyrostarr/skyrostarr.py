@@ -936,6 +936,20 @@ SPLIT = "-after-midnight"
 NIGHT_VIEWS = ("whole", "split", "after-midnight")
 
 
+def calendar_description(p, synced_at):
+    """The calendar's own description (user 2026-12-29), lines left out when unknown:
+         SkyRoster @ 2026.12.29 - 22:09      the last successful read from SkyRoster
+         gCalendar: <address>                the Google account to share the calendar with
+         Whatsapp: <number>                  "phone" (shown only), else the message number
+    Written after every run that read SkyRoster (one request per calendar)."""
+    lines = [time.strftime("SkyRoster @ %Y.%m.%d - %H:%M", time.localtime(synced_at))]
+    if p.get("email"):
+        lines.append(f"gCalendar: {p['email']}")
+    if p.get("phone") or p.get("whatsapp"):
+        lines.append(f"Whatsapp: {p.get('phone') or p.get('whatsapp')}")
+    return "\n".join(lines)
+
+
 def night_view(c):
     """A person's night_view (their config entry), else the top-level one, else "split"."""
     v = (c or {}).get("night_view") or CFG.get("night_view") or "split"
@@ -990,6 +1004,12 @@ class CalDAV:
 <c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set>
 </d:prop></d:set></c:mkcalendar>""", {"Content-Type": "application/xml"})
             print("created calendar", self.cal)
+
+    def set_description(self, text):
+        x = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        self.req("PROPPATCH", self.cal, f"""<?xml version="1.0" encoding="utf-8"?>
+<d:propertyupdate xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:set><d:prop>
+<c:calendar-description>{x}</c:calendar-description></d:prop></d:set></d:propertyupdate>""", {"Content-Type": "application/xml"})
 
     def our_hrefs(self):
         _, xml = self.req("PROPFIND", self.cal, '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/></d:prop></d:propfind>',
@@ -1149,11 +1169,12 @@ class GoogleCal:
     def ev_path(self, eid=""):
         return f"/calendars/{urllib.parse.quote(self.cal, safe='')}/events" + (f"/{eid}" if eid else "")
 
-    DESC = "Escala SkyRoster, sincronizada automaticamente pelo SkyRostarr"   # the tool's name (user 2026-12-28)
-
-    def description(self):
-        # the address to share it with, when known (user 2026-12-24: easier to share later)
-        return self.DESC + (f"\nPartilhar com: {self.p['email']}" if self.p.get("email") else "")
+    def set_description(self, text):
+        """the calendar's description (calendar_description), only when it changed"""
+        info = json.loads(self.idfile.read_text())
+        if info.get("description") != text:
+            self.req("PATCH", f"/calendars/{urllib.parse.quote(self.cal, safe='')}", {"description": text})
+            self._save_info({**info, "description": text})
 
     def _save_info(self, info):
         tmp = self.idfile.with_suffix(".tmp")
@@ -1161,22 +1182,17 @@ class GoogleCal:
         os.replace(tmp, self.idfile)
 
     def ensure_calendar(self):
-        want = self.description()
+        # a new calendar starts with the description of the last read; each run then sets it (set_description)
+        want = calendar_description(self.p, self.p.get("synced_at") or time.time())
         name = self.p.get("calendar") or f"SkyRostarr-{self.p['key']}"
         if self.cal:                    # known: trust it - our_hrefs() recreates it if the listing says 404
             info = json.loads(self.idfile.read_text())
-            # description and name: set once, again only when the config changes them
+            # the name: set once, again only when the settings change it
             # (a rename keeps the calendar, its events and who it's shared with)
-            patch = {}
-            if info.get("description", self.DESC) != want:
-                patch["description"] = want
             if info.get("name", name) != name:
-                patch["summary"] = name
-            if patch:
-                self.req("PATCH", f"/calendars/{urllib.parse.quote(self.cal, safe='')}", patch)
-                self._save_info({**info, "description": want, "name": name})
-                if "summary" in patch:
-                    print(f"renamed Google calendar {info['name']!r} -> {name!r}")
+                self.req("PATCH", f"/calendars/{urllib.parse.quote(self.cal, safe='')}", {"summary": name})
+                self._save_info({**info, "name": name})
+                print(f"renamed Google calendar {info['name']!r} -> {name!r}")
             return
         _, c = self.req("POST", "/calendars", {"summary": name, "timeZone": LOCAL_TZ, "description": want})
         self.cal = c["id"]
@@ -1537,7 +1553,7 @@ def my_id():
 def all_people(include_disabled=False):
     out = [dict(key="me", name="me", emp=(CFG.get("me") or {}).get("employee"), own=True, notify=True, sink="nextcloud", state=STATE_DIR,
                 projection=CFG.get("projection"), night_view=night_view(CFG.get("me")),
-                whatsapp=(CFG.get("me") or {}).get("whatsapp"))]
+                whatsapp=(CFG.get("me") or {}).get("whatsapp"), phone=(CFG.get("me") or {}).get("phone"))]
     for k, c in (CFG.get("people") or {}).items():
         if include_disabled or c.get("enabled", True):
             out.append(dict(key=k, name=c.get("name", k), emp=c["employee"], own=False, notify=False,
@@ -1546,7 +1562,8 @@ def all_people(include_disabled=False):
                             projection=c.get("projection"),    # their own team's rotation, if given
                             projection_off_only=c.get("projection_off_only", False),
                             night_view=night_view(c),      # how night shifts are drawn (split_parts)
-                            whatsapp=c.get("whatsapp")))   # number for the daily summary by WhatsApp (gowa)
+                            whatsapp=c.get("whatsapp"),    # number for the daily summary by WhatsApp (gowa)
+                            phone=c.get("phone")))         # only shown in the calendar's description
     return out
 
 
@@ -1618,6 +1635,7 @@ def cmd_sync(full=False, dry=False, person=None, history=False):
     dav = CalDAV(p["night_view"]) if p["sink"] == "nextcloud" else GoogleCal(p) if p["sink"] == "google" else None
     if dav is None:
         raise RuntimeError(f"unknown calendar type {p['sink']!r} for {p['key']}")
+    p["synced_at"] = now                 # SkyRoster has just been read: the time the calendar description shows
     dav.ensure_calendar()
     present = dav.our_hrefs()
     wrote = [u for u in new if u in changed or u not in present or not dav.complete(u, new[u])]
@@ -1630,6 +1648,12 @@ def cmd_sync(full=False, dry=False, person=None, history=False):
         d = day_uid_date(u)
         if d and s8 <= d <= e8 and d[:6] in covered:
             dav.delete(u)
+
+    # the calendar's description: when SkyRoster was last read + whom it's for (never fails the run)
+    try:
+        dav.set_description(calendar_description(p, now))
+    except (Exception, SystemExit) as err:
+        print(f"note: {p['name']}: calendar description not updated ({err})")
 
     # a month SkyRoster has just published: its days arrive as new events after the last day we had.
     # With a projection to compare against, they become one summary instead of a line per day.

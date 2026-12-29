@@ -18,9 +18,9 @@ from pathlib import Path
 NIGHT_VIEWS = ("whole", "split", "after-midnight")
 SINKS = ("google", "nextcloud")
 # per person: what the page edits; everything else in an entry (projection_row, employee, ...) is shown, kept
-PERSON_FIELDS = ("enabled", "name", "calendar", "email", "whatsapp", "night_view",
+PERSON_FIELDS = ("enabled", "name", "calendar", "email", "phone", "whatsapp", "night_view",
                  "projection_off_only", "notify_when_back", "onboard_priority")
-ME_FIELDS = ("name", "whatsapp", "night_view")
+ME_FIELDS = ("name", "phone", "whatsapp", "night_view")
 # never copied into the database: the projection days stay in the config (365 per person)
 CONFIG_ONLY = ("projection",)
 # top-level settings the page edits (defaults are the sync's own)
@@ -135,6 +135,8 @@ def validate_person(key, entry, everyone):
         errs.append(f"night view must be one of {', '.join(NIGHT_VIEWS)}")
     if entry.get("whatsapp") and not PHONE.match(entry["whatsapp"]):
         errs.append("WhatsApp: digits only, country code first (e.g. 351...), 8-15 digits")
+    if entry.get("phone") and not PHONE.match(entry["phone"]):
+        errs.append("phone: digits only, country code first (e.g. 351...), 8-15 digits")
     if entry.get("email") and not EMAIL.match(entry["email"]):
         errs.append("e-mail doesn't look like an address")
     if not (entry.get("name") or "").strip():

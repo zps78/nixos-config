@@ -127,13 +127,14 @@ def people_page(st, msg=""):
         rows.append(f'<tr class="{"" if on else "off"}"><td><a href="/p/{e(key)}">{e(name)}</a>'
                     f'{" <span class=tag>me</span>" if key == "me" else ""}<div class="mute small">{e(c.get("abbr") or key)}</div></td>'
                     f'<td>{"Nextcloud" if key == "me" else e(c.get("calendar"))}</td>'
-                    f'<td class="small">{e(c.get("email") or "")}</td><td class="small">{e(c.get("whatsapp") or "")}</td>'
+                    f'<td class="small">{e(c.get("email") or "")}</td><td class="small">{e(c.get("phone") or "")}</td>'
+                    f'<td class="small">{"✓" if c.get("whatsapp") else ""}</td>'
                     f'<td class="small">{nv}</td><td class="small">{st_txt}</td></tr>')
     n_on = sum(1 for k, c in ppl.items() if k == "me" or c.get("enabled", True))
     body = (msg + f'<h1>People <span class="mute small">{n_on} synced of {len(ppl)}</span></h1>'
             f'<p class="mute small">Default night view: {e(NIGHT_LABEL.get(g.get("night_view") or "split"))}. '
             'Changes apply from the next sync run.</p>'
-            '<table><tr><th>Name</th><th>Calendar</th><th>E-mail</th><th>WhatsApp</th><th>Night view</th><th>Last sync</th></tr>'
+            '<table><tr><th>Name</th><th>Calendar</th><th>E-mail</th><th>Phone</th><th>Messages</th><th>Night view</th><th>Last sync</th></tr>'
             + "".join(rows) + "</table>")
     return page("People", body, "People")
 
@@ -160,9 +161,11 @@ def person_page(st, key, errs=(), saved=False, form=None):
         f.append(f'<label>Calendar</label><input type="text" name="calendar" value="{e(c.get("calendar"))}">'
                  '<div class="hint">A new name renames their Google calendar on the next run.</div>'
                  f'<label>E-mail</label><input type="email" name="email" value="{e(c.get("email"))}">'
-                 '<div class="hint">Shown in the calendar description ("Partilhar com") - sharing it is still done in Google.</div>')
-    f.append(f'<label>WhatsApp</label><input type="tel" name="whatsapp" value="{e(c.get("whatsapp"))}" placeholder="351900000000">'
-             '<div class="hint">Country code first. Messages after each sync when their roster changed; the first run only takes a snapshot.</div>'
+                 '<div class="hint">Their Google account: the calendar description\'s "gCalendar:" line - sharing it is still done in Google.</div>')
+    f.append(f'<label>Phone</label><input type="tel" name="phone" value="{e(c.get("phone"))}" placeholder="351900000000">'
+             '<div class="hint">Only shown: the calendar description\'s "Whatsapp:" line. Sends nothing.</div>'
+             f'<label>WhatsApp messages</label><input type="tel" name="whatsapp" value="{e(c.get("whatsapp"))}" placeholder="351900000000">'
+             '<div class="hint">Filled in = they GET messages: after each sync when their roster changed (the first run only takes a snapshot).</div>'
              f'<label>Night shifts</label><select name="night_view">{opt("", c.get("night_view"), nv_default)}'
              + "".join(opt(v, c.get("night_view"), NIGHT_LABEL[v]) for v in S.NIGHT_VIEWS) + '</select>'
              '<div class="hint">How 22:00-08:00 is drawn; existing nights are redrawn on the next run.</div>')
@@ -235,7 +238,7 @@ def person_from_form(old, form, me):
     v = lambda k: (form.get(k) or [""])[0].strip()
     new = {k: x for k, x in old.items()}      # keep what the page doesn't edit (employee, abbr, sink, ...)
     new["name"] = v("name")
-    for k, val in (("whatsapp", S.clean_phone(v("whatsapp"))), ("night_view", v("night_view"))) + (
+    for k, val in (("phone", S.clean_phone(v("phone"))), ("whatsapp", S.clean_phone(v("whatsapp"))), ("night_view", v("night_view"))) + (
             () if me else (("calendar", v("calendar")), ("email", v("email")))):
         if val:
             new[k] = val
