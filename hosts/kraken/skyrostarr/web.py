@@ -41,6 +41,7 @@ tr:last-child td { border-bottom:0 } td a { color:var(--ink); font-weight:600; t
 .off td { opacity:.5 } .tag { display:inline-block; padding:0 7px; border-radius:9px; font-size:12px; border:1px solid var(--line) }
 form.card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px 18px; display:grid; grid-template-columns:190px 1fr; gap:10px 16px; align-items:center }
 form.card label { color:var(--mute) } form.card .hint { grid-column:2; margin-top:-6px; font-size:13px; color:var(--mute) }
+form.card .hint.ok { color:var(--ok) } form.card .hint.bad { color:var(--bad) } form.card .hint.warn { color:var(--warn) }
 input[type=text], input[type=email], input[type=tel], input[type=number], select, textarea { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); width:100%; max-width:420px }
 textarea { min-height:70px } button { font:inherit; padding:7px 16px; border:0; border-radius:6px; background:var(--acc); color:#fff; cursor:pointer }
 .row2 { grid-column:2 } .pair { display:flex; gap:12px; align-items:center; max-width:560px } .pair label { white-space:nowrap; color:inherit; font-size:13px } .msg { padding:10px 14px; border-radius:8px; margin-bottom:14px; border:1px solid var(--line); background:var(--card) }
@@ -112,6 +113,28 @@ def not_seeded():
                 '(it copies everyone from the private config once). Or now: <code>sudo skyrostarr settings</code></p>')
 
 
+def read_json(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def share_status(sharing, x):
+    """the line under an e-mail: what Google has for it (from the sync's sharing.json)"""
+    s = sharing.get((x.get("address") or "").lower())
+    if not x.get("address") or not (x.get("share") or s):
+        return ""
+    if not s:
+        txt, cls = "will be shared on the next sync", "warn"
+    elif s.get("status") == "shared":
+        txt = ("shared" if s.get("by_us") else "shared by hand in Google") + f' ({s.get("role", "")}, {time.strftime("%d %b %H:%M", time.localtime(s.get("at", 0)))})'
+        cls = "ok"
+    else:
+        txt, cls = s["status"], "bad"
+    return f'<div class="hint {cls}">{e(txt)}</div>'
+
+
 def pad(xs, n, blank):
     return list(xs[:n]) + [dict(blank) for _ in range(n - len(xs))]
 
@@ -161,6 +184,7 @@ def person_page(st, key, errs=(), saved=False, form=None):
     me = key == "me"
     chk = lambda f, d=False: " checked" if c.get(f, d) else ""
     em, ph = S.contacts(c)
+    sharing = read_json(person_state(key) / "sharing.json")
     nv_default = f'default ({NIGHT_LABEL.get(g.get("night_view") or "split")})'
     f = ['<form class="card" method="post">']
     if not me:
@@ -172,9 +196,11 @@ def person_page(st, key, errs=(), saved=False, form=None):
                  '<div class="hint">A new name renames their Google calendar on the next run.</div>'
                  + "".join(f'<label>E-mail {i + 1}</label><div class="pair"><input type="email" name="email{i + 1}" value="{e(x["address"])}">'
                            f'<label><input type="checkbox" name="share{i + 1}"{" checked" if x["share"] else ""}> share calendar</label></div>'
+                           + share_status(sharing, x)
                            for i, x in enumerate(pad(em, S.MAX_EMAILS, {"address": "", "share": False}))) +
-                 '<div class="hint">"Share calendar" = their calendar is meant to be shared with this address: a "gCalendar:" line in the '
-                 'calendar description. Sharing itself is still done in Google.</div>')
+                 '<div class="hint">"Share calendar" ON = on the next sync their Google calendar is shared with this address '
+                 '("make changes to events") and Google e-mails them an invitation; it also gets a "gCalendar:" line in the description. '
+                 'OFF = access SkyRostarr gave is taken back (no e-mail). Shares made by hand in Google are never touched.</div>')
     f.append("".join(f'<label>Mobile {i + 1}</label><div class="pair"><input type="tel" name="phone{i + 1}" value="{e(x["number"])}" placeholder="351900000000">'
                      f'<label><input type="checkbox" name="wa{i + 1}"{" checked" if x["whatsapp"] else ""}> WhatsApp messages</label></div>'
                      for i, x in enumerate(pad(ph, 1 if me else S.MAX_PHONES, {"number": "", "whatsapp": False}))) +

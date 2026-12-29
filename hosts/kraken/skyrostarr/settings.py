@@ -23,20 +23,21 @@ PERSON_FIELDS = ("enabled", "name", "calendar", "emails", "phones", "night_view"
 ME_FIELDS = ("name", "phones", "night_view")
 # legacy single fields (seeded from the private config), read by contacts(), replaced on the first save
 LEGACY_CONTACT = ("email", "emails", "phone", "phones", "whatsapp")
-# Contacts (user 2026-12-29): up to 4 e-mails, each with a switch "share" (the calendar is meant to be
-# shared with this address - its "gCalendar:" description line), and up to 2 mobiles, each with a
+# Contacts (user 2026-12-29): up to 4 e-mails, each with a switch "share" (the sync shares the Google
+# calendar with it - "make changes to events" - and lists it as "gCalendar:"), and up to 2 mobiles, each with a
 # switch "whatsapp" (this number gets the roster messages - its "Whatsapp:" line). Own entry: 1 mobile.
 #   "emails": [{"address": "...", "share": true}], "phones": [{"number": "351...", "whatsapp": false}]
 MAX_EMAILS, MAX_PHONES = 4, 2
 
 
 def contacts(entry):
-    """(emails, phones) as lists of dicts, also from older entries: their single "email" was the
-    share-with address (share on), "whatsapp" the message number (on), "phone" shown only (off)"""
+    """(emails, phones) as lists of dicts, also from older entries: their single "email" comes in with
+    "share" OFF (user 2026-12-29: switching it on now really shares the calendar and Google e-mails
+    them - each one deliberately), "whatsapp" the message number (on), "phone" shown only (off)"""
     em, ph = entry.get("emails"), entry.get("phones")
     if not (isinstance(em, list) and all(isinstance(x, dict) for x in em)):
-        em = [{"address": x, "share": i == 0} for i, x in enumerate(em or [])] if isinstance(em, list) else (
-            [{"address": entry["email"], "share": True}] if entry.get("email") else [])
+        em = [{"address": x, "share": False} for x in em or []] if isinstance(em, list) else (
+            [{"address": entry["email"], "share": False}] if entry.get("email") else [])
     if not (isinstance(ph, list) and all(isinstance(x, dict) for x in ph)):
         ph = [{"number": x, "whatsapp": False} for x in ph] if isinstance(ph, list) else []
         for n, wa in ((entry.get("whatsapp"), True), (entry.get("phone"), False)):

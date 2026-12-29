@@ -16,8 +16,12 @@
 #   sudo skyrostarr people       the team (name, short name, id) - colleagues go in the private
 #                               config "people" and get their own calendar, same rules
 #   sudo skyrostarr sync --person KEY --dry-run   preview one person (colour + description)
-#   sudo skyrostarr google-login once: Google sign-in for the colleagues' calendars (scope:
-#                               only calendars this app creates; token in the state dir)
+#   sudo skyrostarr google-login once: Google sign-in for the colleagues' calendars (scopes:
+#                               only calendars this app creates + their sharing; token in the state dir).
+#                               Sharing (2026-12-29): an e-mail switched to "share" on the settings page =
+#                               the calendar is shared with it ("make changes to events", Google e-mails
+#                               them); switched off = the access SkyRostarr gave is taken back. Applied
+#                               after each run when a switch changed, checked nightly; hand shares untouched
 #   sudo skyrostarr sync --onboard 2   first fill of the next two newly enabled colleagues (every 2 h at :20)
 #   WhatsApp (user 2026-12-29): right after every hourly/nightly sync, to whoever has "whatsapp":
 #                               "<number>" in the private config (me too: "me": {"whatsapp": ...}),

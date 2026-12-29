@@ -1048,7 +1048,11 @@ class CalDAV:
 # this app made itself - never the primary or the family calendar. So the sync creates each
 # colleague's calendar and keeps its id in their state dir; the user shares it in the UI.
 
-GOOGLE_SCOPE = "https://www.googleapis.com/auth/calendar.app.created"
+# + calendar.acls (user 2026-12-29): share those calendars with the addresses switched to "share"
+# on the settings page - the account is a dedicated one, owning only these calendars
+GOOGLE_SCOPE = "https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/calendar.acls"
+ACL_SCOPE = "https://www.googleapis.com/auth/calendar.acls"
+ACL_ROLE = "writer"      # "make changes to events" (user 2026-12-29): the level where colleagues see event colours
 GOOGLE_TOKEN = STATE_DIR / "google-token.json"
 # Google has 11 event colours (ids "1".."11", hex as its UI shows them). SkyRoster's night teal
 # would land on Graphite, so classes first: TS Banana, BHT Tomato, holiday Flamingo, rotation Blueberry,
@@ -1145,10 +1149,10 @@ class GoogleCal:
         os.replace(tmp, self.aliasfile)
         return self.alias[uid]
 
-    def req(self, method, path, body=None, ok=()):
+    def req(self, method, path, body=None, ok=(), quiet=True):
         for attempt in range(6):
             sep = "&" if "?" in path else "?"
-            r = urllib.request.Request(f"{self.API}{path}{sep}sendUpdates=none", method=method,
+            r = urllib.request.Request(f"{self.API}{path}{sep}sendUpdates=none" if quiet else f"{self.API}{path}", method=method,
                                        data=json.dumps(body).encode() if body is not None else None,
                                        headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json",
                                                 "User-Agent": UA})
@@ -1166,6 +1170,65 @@ class GoogleCal:
 
     def ev_path(self, eid=""):
         return f"/calendars/{urllib.parse.quote(self.cal, safe='')}/events" + (f"/{eid}" if eid else "")
+
+    def sync_sharing(self, force=False):
+        """Share the calendar with every address switched to "share" (settings page), with ACL_ROLE;
+        take back access SkyRostarr gave when its switch goes off. Shares made by hand in Google are
+        never changed or removed. Google e-mails the address when it is shared (that's how they add
+        it); no e-mail on removal. Requests only when the switches changed, and on force (the nightly
+        run: catches hand edits in Google, retries failures). Status per address in sharing.json."""
+        f = self.p["state"] / "sharing.json"
+        st = json.loads(f.read_text()) if f.exists() else {}
+        want = {a.lower(): a for a in self.p.get("share_emails") or []}
+        scope_ok = ACL_SCOPE in (json.loads(GOOGLE_TOKEN.read_text()).get("scope") or "")
+        shared = {a for a, s in st.items() if s.get("status") == "shared"}
+        # failures wait for the nightly retry; "needs the sign-in" ones go as soon as the sign-in has it
+        tried = {a for a, s in st.items() if s.get("status", "").startswith("failed")
+                 or (not scope_ok and s.get("status", "").startswith("needs"))}
+        ours_off = {a for a in shared if st[a].get("by_us") and a not in want}
+        # switched off and nothing of ours to take back: just forget the status (no request)
+        stale = [a for a in st if a not in want and a not in ours_off]
+        for a in stale:
+            del st[a]
+        if not force and not (set(want) - shared - tried) and not ours_off:
+            if stale:
+                tmp = f.with_suffix(".tmp")
+                tmp.write_text(json.dumps(st))
+                os.replace(tmp, f)
+            return
+        now = int(time.time())
+        if not scope_ok:
+            for a in set(want) - shared:
+                st[a] = {"status": "needs the Google sign-in with sharing: sudo skyrostarr google-login", "at": now}
+            print(f"note: {self.p['name']}: sharing not applied - Google sign-in lacks the sharing permission")
+        else:
+            _, acl = self.req("GET", f"/calendars/{urllib.parse.quote(self.cal, safe='')}/acl", quiet=False)
+            rules = {(r.get("scope") or {}).get("value", "").lower(): r for r in (acl or {}).get("items", [])
+                     if (r.get("scope") or {}).get("type") == "user"}
+            for a, addr in want.items():
+                if a in rules:                   # shared already (by us, or by hand: then it stays by hand)
+                    st[a] = {"status": "shared", "role": rules[a]["role"], "by_us": st.get(a, {}).get("by_us", False),
+                             "at": st.get(a, {}).get("at", now)}
+                    continue
+                try:
+                    self.req("POST", f"/calendars/{urllib.parse.quote(self.cal, safe='')}/acl?sendNotifications=true",
+                             {"role": ACL_ROLE, "scope": {"type": "user", "value": addr}}, quiet=False)
+                    st[a] = {"status": "shared", "role": ACL_ROLE, "by_us": True, "at": now}
+                    print(f"{self.p['name']}: calendar shared with {addr}")
+                except Exception as e:
+                    st[a] = {"status": f"failed: {str(e)[-160:]}", "at": now}
+                    print(f"note: {self.p['name']}: sharing with {addr} failed ({e})")
+            for a in list(st):
+                if a in want:
+                    continue
+                if st[a].get("by_us") and st[a].get("status") == "shared" and a in rules:
+                    rid = urllib.parse.quote(rules[a]["id"], safe="")
+                    self.req("DELETE", f"/calendars/{urllib.parse.quote(self.cal, safe='')}/acl/{rid}", ok=(404, 410), quiet=False)
+                    print(f"{self.p['name']}: access for {a} taken back")
+                del st[a]                        # switched off: no status to keep (hand shares stay in Google)
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(st))
+        os.replace(tmp, f)
 
     def set_description(self, text):
         """the calendar's description (calendar_description), only when it changed"""
@@ -1658,6 +1721,11 @@ def cmd_sync(full=False, dry=False, person=None, history=False):
         dav.set_description(calendar_description(p, now))
     except (Exception, SystemExit) as err:
         print(f"note: {p['name']}: calendar description not updated ({err})")
+    if isinstance(dav, GoogleCal):         # sharing as the settings' switches say (never fails the run)
+        try:
+            dav.sync_sharing(force=full)
+        except (Exception, SystemExit) as err:
+            print(f"note: {p['name']}: sharing not updated ({err})")
 
     # a month SkyRoster has just published: its days arrive as new events after the last day we had.
     # With a projection to compare against, they become one summary instead of a line per day.
