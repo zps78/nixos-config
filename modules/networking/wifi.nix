@@ -72,5 +72,20 @@ in
       networking.wireless.iwd.enable = true;
     }
 
+    ############################################################
+    # Older WCN6855 firmware
+    ############################################################
+    #
+    # kepler (QCNFA765), 2026-12-29: linux-firmware 20261224's WCN6855 amss.bin
+    # (WLAN.HSP.1.1-03125 ...LITE-3.6510.45) never starts - "MHI did not enter
+    # READY state" (-110) at every boot. Kernel 7.4 with 20261124's files
+    # (...3.6510.41) works (tested in a boot entry), so the firmware, not the
+    # kernel. mkBefore: these come first in the firmware set and win the
+    # same-name files. Try dropping the pin when linux-firmware moves on.
+    # (Lost for two generations on 12-29 when another block above it was cut:
+    # the option kept evaluating, doing nothing - check the built firmware.)
+    (lib.mkIf (cfg.wcn6855Firmware != null) {
+      hardware.firmware = lib.mkBefore [ (wcn6855 cfg.wcn6855Firmware) ];
+    })
   ]);
 }
