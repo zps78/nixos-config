@@ -51,7 +51,7 @@
   myNetwork = {
     tailscale.enable                             = true;
     wifi.enable                                  = true;
-    wifi.unloadOnSleep                           = "ath11k_pci";               # WCN6855: fails to resume, then hangs until a power-off - driver out for sleep (modules/networking/wifi.nix)
+    wifi.noD3cold                                = "17cb:1103";                # QCNFA765: kept powered in sleep - from cold its firmware crashes (modules/networking/wifi.nix)
     wifi.wcn6855Firmware                         = { version = "20261124"; hash = "sha256-7iWet8RejUgm9L2oiZkUiWoW7NvtKZ+fBaVDFgGLcnM="; };   # 20261224's WCN6855 firmware never starts (MHI -110) - tested 2026-12-29
   };
 

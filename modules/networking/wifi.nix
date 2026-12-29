@@ -5,7 +5,7 @@
 # Purpose:
 # - Enables modern WiFi backend (iwd)
 # - Points NetworkManager at that backend
-# - Optionally unloads the WiFi driver around sleep (unloadOnSleep)
+# - Optionally keeps the WiFi card powered during sleep (noD3cold)
 # - Optionally keeps an older Qualcomm WCN6855 firmware (wcn6855Firmware)
 #
 # This module does NOT:
@@ -41,14 +41,15 @@ in
   options.myNetwork.wifi = {
     enable = lib.mkEnableOption "Wifi iwd backend activation";
 
-    unloadOnSleep = lib.mkOption {
+    noD3cold = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
-      example = "ath11k_pci";
+      example = "17cb:1103";
       description = ''
-        Kernel module of a WiFi card that fails to resume: unloaded before
-        suspend/hibernate, loaded again on wake, so the card is never asked
-        to resume (it starts fresh instead). null = leave the driver alone.
+        PCI vendor:device of a WiFi card that must not lose power during
+        sleep (d3cold_allowed = 0, set by udev when the card appears): it
+        stays in D3hot and resumes instead of starting from cold.
+        null = the kernel's default.
       '';
     };
 
@@ -85,43 +86,21 @@ in
     }
 
     ############################################################
-    # Driver out around sleep
+    # Card powered during sleep
     ############################################################
     #
-    # kepler (X13 Gen 3, Qualcomm WCN6855 / ath11k_pci), 2026-12-29: on a
-    # resume the card's firmware didn't answer ("failed to resume core:
-    # -110"), and from then on it hung in every boot ("MHI did not enter
-    # READY state") - same on older generations - until a long power-off.
-    # A unit pulled in by sleep.target: starting it (before sleeping) removes
-    # the module, stopping it (on wake: StopWhenUnneeded once sleep.target is
-    # gone) loads it again. Costs ~2 s before WiFi reconnects after a wake.
-    ############################################################
-    # Older WCN6855 firmware
-    ############################################################
-    #
-    # kepler (QCNFA765), 2026-12-29: linux-firmware 20261224's WCN6855 amss.bin
-    # (WLAN.HSP.1.1-03125 ...LITE-3.6510.45) never starts - "MHI did not enter
-    # READY state" (-110) at every boot. Kernel 7.4 with 20261124's files
-    # (...3.6510.41) works (tested in a boot entry), so the firmware, not the
-    # kernel. mkBefore: these come first in the firmware set and win the
-    # same-name files. Try dropping the pin when linux-firmware moves on.
-    (lib.mkIf (cfg.wcn6855Firmware != null) {
-      hardware.firmware = lib.mkBefore [ (wcn6855 cfg.wcn6855Firmware) ];
-    })
-
-    (lib.mkIf (cfg.unloadOnSleep != null) {
-      systemd.services.wifi-unload-on-sleep = {
-        description = "Unload the WiFi driver (${cfg.unloadOnSleep}) for sleep, load it on wake";
-        before = [ "sleep.target" ];
-        wantedBy = [ "sleep.target" ];
-        unitConfig.StopWhenUnneeded = true;
-        serviceConfig = {
-          Type = "oneshot";
-          RemainAfterExit = true;
-          ExecStart = "${pkgs.kmod}/bin/modprobe -r ${cfg.unloadOnSleep}";
-          ExecStop = "${pkgs.kmod}/bin/modprobe ${cfg.unloadOnSleep}";
-        };
-      };
-    })
+    # kepler (QCNFA765, ath11k_pci), 2026-12-29: with the driver loaded the
+    # card survived 10 of 11 wakes (one "failed to resume core: -110" on
+    # 7.3.9, then hung until a long power-off). Unloading the driver around
+    # sleep (tried first) made it worse: reloaded after the wake, the
+    # firmware crashed at once (MHI_CB_EE_RDDM), every time. A card coming
+    # back from no power is what fails, so it keeps its power (D3hot).
+    (lib.mkIf (cfg.noD3cold != null) (let
+      ids = lib.splitString ":" cfg.noD3cold;
+    in {
+      services.udev.extraRules = ''
+        ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x${builtins.elemAt ids 0}", ATTR{device}=="0x${builtins.elemAt ids 1}", ATTR{d3cold_allowed}="0"
+      '';
+    }))
   ]);
 }
