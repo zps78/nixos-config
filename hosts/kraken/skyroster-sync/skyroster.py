@@ -1747,23 +1747,31 @@ def day_view(entry, with_times):
 
 
 def day_change(a, b):
-    """The line's text for one day, a/b = day_view before/after; None = no change."""
+    """One day's change, a/b = day_view before/after -> (kind, before, after); None = no change.
+    kind "+"/"-": a pending request appeared/went (before None); " ": before -> after."""
     (ba, pa), (bb, pb) = a, b
     if a == b:
         return None
-    added, gone, out = [x for x in pb if x not in pa], [x for x in pa if x not in pb], []
-    if ba != bb:
-        if gone and bb == " + ".join(x.replace(PENDING, "") for x in gone):
-            out.append(f"{' + '.join(gone)} → {bb}")   # approved: the shift it replaces goes unmentioned
-            gone = []
-        else:
-            out.append(f"{ba} → {bb}")
-    return " ".join(out + [f"[-] {x}" for x in gone] + [f"[+] {x}" for x in added])
+    added, gone = [x for x in pb if x not in pa], [x for x in pa if x not in pb]
+    if ba == bb:                                   # only the pending requests changed
+        if added and gone:
+            return (" ", " + ".join(gone), " + ".join(added))
+        return ("+", None, " + ".join(added)) if added else ("-", None, " + ".join(gone))
+    if gone and bb == " + ".join(x.replace(PENDING, "") for x in gone):
+        return (" ", " + ".join(gone), bb)          # approved: the shift it replaces goes unmentioned
+    extra = "".join([f"; [-] {x}" for x in gone] + [f"; [+] {x}" for x in added])   # rare: both at once
+    return (" ", ba, bb + extra)
+
+
+def change_text(c):
+    """The email's form: "[+] Mo (pendente)", "DC → T14 ⇄"."""
+    kind, x, y = c
+    return f"[{kind}] {y}" if kind in "+-" else f"{x} → {y}"
 
 
 def digest_changes(base, events, today8, proj_days):
     """Net differences between the snapshot and now, from today on ->
-    dict(days=[(YYYYMMDD, text)], published=published_diff(...), names, proj=bool)."""
+    dict(days=[(YYYYMMDD, day_change)], published=published_diff(...), names, proj=bool)."""
     before = {u: e for u, e in base["events"].items() if _reaches(e, today8)}
     now = {u: e for u, e in events.items() if _reaches(e, today8)}
     last = base.get("last_real")
@@ -1789,7 +1797,7 @@ def digest_changes(base, events, today8, proj_days):
 def digest_lines(base, events, today8, proj_days):
     """The email's (published month names, change lines, published lines)."""
     ch = digest_changes(base, events, today8, proj_days)
-    lines = [f"{pt_day(d)}: {t}" for d, t in ch["days"]]
+    lines = [f"{pt_day(d)}: {change_text(c)}" for d, c in ch["days"]]
     pub = []
     for (m, days, diff), name in zip(ch["published"], ch["names"]):
         n = len(days)
@@ -1803,23 +1811,39 @@ def digest_lines(base, events, today8, proj_days):
 
 
 def whatsapp_text(ch, today8):
-    """The WhatsApp version (user 2026-12-28): minimal, like the event descriptions - no greeting,
-    no footer, no "since". One block per month, a blank line between blocks:
+    """The WhatsApp version (user 2026-12-28/29): minimal, like the event descriptions - no
+    greeting, no footer, no "since"; the whole message in monospace (``` ... ```) so it lines up.
+    One block per month, a blank line between blocks, its lines indented two spaces; after the
+    day a marker column - "+"/"-" a pending request appeared/went, "⇄" a trade (taken out of the
+    codes), else blank - then the change, the "before" codes padded so the arrows line up:
         Δ Jan                          (changed days of a month already published)
-        Sex 08: T14 → DA
-        Sáb 09: M08 → DA
+          Dom 10: ⇄ DC  → T14
+          Dom 17: + Mo (pendente)
+          Qua 13:   M08 → T14
 
-        + Fev                          (a newly published month; then only the days that differ
-        Ter 02: M08 → T14               from the projected rotation, projected -> published)
+        + Fev                          (a newly published month: only the days that differ
+          Ter 02:   M08 → T14           from the projected rotation, projected -> published)
     Months in order, a month's Δ block before its + block."""
     mon = lambda m: PT_MON[int(m[4:]) - 1].capitalize()
     day = lambda d: pt_day(d).rsplit(" ", 1)[0]                     # "Sex 08 jan" -> "Sex 08"
+    untrade = lambda c: c and re.sub(r"\s*⇄", "", c)
+
+    def rows(items):                       # items: (YYYYMMDD, kind, before, after)
+        out = []
+        for d, kind, x, y in items:
+            mark = kind if kind in "+-" else "⇄" if "⇄" in f"{x or ''}{y}" else " "
+            out.append((d, mark, untrade(x), untrade(y)))
+        w = max((len(x) for _, _, x, _ in out if x is not None), default=0)
+        return [f"  {day(d)}: {mark} " + (y if x is None else f"{x.ljust(w)} → {y}") for d, mark, x, y in out]
+
     blocks = []
     for m in sorted({d[:6] for d, _ in ch["days"]}):
-        blocks.append((m, 0, [f"Δ {mon(m)}", *(f"{day(d)}: {t}" for d, t in ch["days"] if d[:6] == m)]))
+        blocks.append((m, 0, [f"Δ {mon(m)}", *rows([(d, *c) for d, c in ch["days"] if d[:6] == m])]))
     for m, days, diff in ch["published"]:
-        blocks.append((m, 1, [f"+ {mon(m)}", *(f"{day(d)}: {want or '?'} → {got}" for d, want, got in diff if ch["proj"])]))
-    return "\n\n".join("\n".join(b) for _, _, b in sorted(blocks, key=lambda x: x[:2]))
+        blocks.append((m, 1, [f"+ {mon(m)}", *(rows([(d, " ", want or "?", got) for d, want, got in diff]) if ch["proj"] else [])]))
+    if not blocks:
+        return ""
+    return "```\n" + "\n\n".join("\n".join(b) for _, _, b in sorted(blocks, key=lambda x: x[:2])) + "\n```"
 
 
 def cmd_digest(dry=False, only=None):
