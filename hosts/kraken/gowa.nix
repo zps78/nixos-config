@@ -1,13 +1,13 @@
 # ../../hosts/kraken/gowa.nix
 #
 # GOWA (go-whatsapp-web-multidevice, 2026-12-28): a WhatsApp "linked device" with a REST API,
-# for sending the SkyRoster colleagues' daily summary by WhatsApp instead of email (not wired
-# to skyroster yet). Unofficial - WhatsApp Web's protocol through whatsmeow, against WhatsApp's
+# for SkyRostarr's roster messages by WhatsApp (after each sync, to whoever has a number in its
+# settings). Unofficial - WhatsApp Web's protocol through whatsmeow, against WhatsApp's
 # terms: a number can get banned, so a SEPARATE prepaid number, never the personal one.
 #
 # Loopback only (127.0.0.1:3020), basic auth (secrets/gowa-env.age: APP_BASIC_AUTH=user:pass),
 # no web UI (gowa would fetch its HTML from GitHub at run time), no MCP endpoint, no media
-# downloads. One device, id "skyroster"; the name the phone shows under linked devices: "SkyRostarr".
+# downloads. One device, id "skyroster" (kept from before the SkyRostarr name: a new id = pairing again); the name the phone shows under linked devices: "SkyRostarr".
 #
 #   sudo gowa pair 351XXXXXXXXX     link: prints an 8-character code -> on the phone, WhatsApp >
 #                                   Linked devices > Link a device > "Link with phone number instead"

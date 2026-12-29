@@ -43,7 +43,7 @@ in
     ./eschooling-sync.nix          # every 6 h: school calendar (lessons, assessments + reminders) -> Nextcloud
     ./family-calendar-sync.nix     # every 10 min: that calendar <-> the Google family calendar (two-way)
     ./uniwatch.nix                 # every 2 h: university application status page -> ntfy on any change
-    ./gowa.nix                     # WhatsApp linked device + REST API on loopback (for SkyRoster summaries, not wired yet)
+    ./gowa.nix                     # WhatsApp linked device + REST API on loopback (SkyRostarr's roster messages)
     ../../modules/desktop          # options only here: myDesktop.stack = "none"
     ../../modules/apps-system
     ../../modules/hardware

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SkyRoster (work roster) -> Nextcloud calendar.
+"""SkyRostarr: the work roster (NAV's SkyRoster) -> calendars (Nextcloud, Google) + WhatsApp.
 
   skyrostarr.py login   one-time / monthly: print a login link, read back the
                        address the browser lands on, store the session
