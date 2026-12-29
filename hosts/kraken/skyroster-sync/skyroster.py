@@ -1714,8 +1714,25 @@ def send_whatsapp(number, text):
         raise RuntimeError(f"WhatsApp send: {str(body)[:200]}")
 
 
+def pay_tag(desc):
+    """The pay kind from a description's "BHT 8h" / "TS 2h" / "BHT 4h + TS 4h" line: "BHT", "TS",
+    "BHT+TS" (user 2026-12-29), "" for none."""
+    got = set(re.findall(r"\b(BHT|TS) \d+(?:[.,]\d+)?h\b", desc or ""))
+    return "+".join(k for k in ("BHT", "TS") if k in got)
+
+
+def with_tag(summary, tag):
+    """ "M08" + TS -> "M08 TS"; a trade's mark stays last: "M08 ⇄" + TS -> "M08 TS ⇄"."""
+    if not tag:
+        return summary
+    m = f" {TRADE_MARK}" if TRADE_MARK else None
+    if m and summary.endswith(m):
+        return f"{summary[:-len(m)]} {tag}{m}"
+    return f"{summary} {tag}"
+
+
 def digest_snapshot(events, today8):
-    return {"events": {u: {k: e.get(k) for k in ("summary", "start", "end", "allday")}
+    return {"events": {u: {**{k: e.get(k) for k in ("summary", "start", "end", "allday")}, "tag": pay_tag(e.get("desc"))}
                        for u, e in events.items() if _reaches(e, today8)},
             "last_real": max((day_uid_date(u) for u in events if u.startswith("skyroster-day-")), default=None)}
 
@@ -1788,14 +1805,20 @@ def day_change(a, b):
 def change_text(c):
     """A change as text: "[+] Mo (pendente)", "DC → T14 ⇄"."""
     kind, x, y = c
-    return f"[{kind}] {y}" if kind in "+-" else f"{x} → {y}"
+    return f"[{kind}] {y}" if kind in "+-" else f"{x} > {y}"
 
 
 def digest_changes(base, events, today8, proj_days):
     """Net differences between the snapshot and now, from today on ->
     dict(days=[(YYYYMMDD, day_change)], published=published_diff(...), names, proj=bool)."""
-    before = {u: e for u, e in base["events"].items() if _reaches(e, today8)}
     now = {u: e for u, e in events.items() if _reaches(e, today8)}
+    # TS/BHT after the code (user 2026-12-29) - for these messages only, alerts keep plain codes. A
+    # snapshot from before the tags has no "tag": then now's tag for the same event, so the tags
+    # alone never show as a change
+    ntag = {u: pay_tag(e.get("desc")) for u, e in now.items()}
+    before = {u: {**e, "summary": with_tag(e["summary"], e["tag"] if "tag" in e else ntag.get(u, ""))}
+              for u, e in base["events"].items() if _reaches(e, today8)}
+    now = {u: {**e, "summary": with_tag(e["summary"], ntag[u])} for u, e in now.items()}
     last = base.get("last_real")
     # a newly published month: its days are new roster days after the last one we had
     fresh = {} if not last else {
@@ -1836,27 +1859,24 @@ def whatsapp_text(ch, today8):
     """The WhatsApp version (user 2026-12-28/29): minimal, like the event descriptions - no
     greeting, no footer, no "since"; the whole message in monospace (``` ... ```) so it lines up.
     One block per month, a blank line between blocks, its lines indented two spaces; after the
-    day a marker column - "+"/"-" a pending request appeared/went, "⇄" a trade (taken out of the
-    codes), else blank - then the change, the "before" codes padded so the arrows line up:
+    day a marker column - "+"/"-" a pending request appeared/went, else blank - then the change,
+    the "before" codes padded so the ">" line up. After each code its pay kind (TS, BHT, BHT+TS)
+    and a trade's ⇄, in that order (user 2026-12-29):
         Δ Jan                          (changed days of a month already published)
-          Dom 10: ⇄ DC  → T14
-          Dom 17: + Mo (pendente)
-          Qua 13:   M08 → T14
+          Sáb 02:   T14    > M08 BHT
+          Dom 03:   DC ⇄   > T14
+          Ter 05:   Fo     > M08 TS
+          Dom 10: + Mo (pendente)
 
         + Fev                          (a newly published month: only the days that differ
-          Ter 02:   M08 → T14           from the projected rotation, projected -> published)
+          Ter 02:   M08    > T14        from the projected rotation, projected -> published)
     Months in order, a month's Δ block before its + block."""
     mon = lambda m: PT_MON[int(m[4:]) - 1].capitalize()
     day = lambda d: pt_day(d).rsplit(" ", 1)[0]                     # "Sex 08 jan" -> "Sex 08"
-    untrade = lambda c: c and re.sub(r"\s*⇄", "", c)
-
     def rows(items):                       # items: (YYYYMMDD, kind, before, after)
-        out = []
-        for d, kind, x, y in items:
-            mark = kind if kind in "+-" else "⇄" if "⇄" in f"{x or ''}{y}" else " "
-            out.append((d, mark, untrade(x), untrade(y)))
+        out = [(d, kind if kind in "+-" else " ", x, y) for d, kind, x, y in items]
         w = max((len(x) for _, _, x, _ in out if x is not None), default=0)
-        return [f"  {day(d)}: {mark} " + (y if x is None else f"{x.ljust(w)} → {y}") for d, mark, x, y in out]
+        return [f"  {day(d)}: {mark} " + (y if x is None else f"{x.ljust(w)} > {y}") for d, mark, x, y in out]
 
     blocks = []
     for m in sorted({d[:6] for d, _ in ch["days"]}):
