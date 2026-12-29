@@ -5,6 +5,7 @@
   # Import modules
   imports = [
     ./hardware-configuration.nix
+    ./wifi-test.nix                                                            # TEMPORARY: WiFi kernel/firmware test entries (2026-12-29)
     ../../modules/desktop
     ../../modules/apps-system
     ../../modules/hardware
