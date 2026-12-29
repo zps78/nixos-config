@@ -1813,10 +1813,15 @@ def digest_changes(base, events, today8, proj_days):
     dict(days=[(YYYYMMDD, day_change)], published=published_diff(...), names, proj=bool)."""
     now = {u: e for u, e in events.items() if _reaches(e, today8)}
     # TS/BHT after the code (user 2026-12-29) - for these messages only, alerts keep plain codes. A
-    # snapshot from before the tags has no "tag": then now's tag for the same event, so the tags
-    # alone never show as a change
+    # snapshot from before the tags has no "tag": then now's tag for the same event, but only if
+    # its code is the same - a DS that became "M08 BHT" was never BHT itself (user 2026-12-29:
+    # a rest day can't be BHT, only the work day replacing it)
     ntag = {u: pay_tag(e.get("desc")) for u, e in now.items()}
-    before = {u: {**e, "summary": with_tag(e["summary"], e["tag"] if "tag" in e else ntag.get(u, ""))}
+    def old_tag(u, e):
+        if "tag" in e:
+            return e["tag"]
+        return ntag.get(u, "") if u in now and now[u]["summary"] == e["summary"] else ""
+    before = {u: {**e, "summary": with_tag(e["summary"], old_tag(u, e))}
               for u, e in base["events"].items() if _reaches(e, today8)}
     now = {u: {**e, "summary": with_tag(e["summary"], ntag[u])} for u, e in now.items()}
     last = base.get("last_real")
