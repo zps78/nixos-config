@@ -5,7 +5,6 @@
 # Purpose:
 # - Enables modern WiFi backend (iwd)
 # - Points NetworkManager at that backend
-# - Optionally keeps the WiFi card powered during sleep (noD3cold)
 # - Optionally keeps an older Qualcomm WCN6855 firmware (wcn6855Firmware)
 #
 # This module does NOT:
@@ -41,18 +40,6 @@ in
   options.myNetwork.wifi = {
     enable = lib.mkEnableOption "Wifi iwd backend activation";
 
-    noD3cold = lib.mkOption {
-      type = lib.types.nullOr lib.types.str;
-      default = null;
-      example = "17cb:1103";
-      description = ''
-        PCI vendor:device of a WiFi card that must not lose power during
-        sleep (d3cold_allowed = 0, set by udev when the card appears): it
-        stays in D3hot and resumes instead of starting from cold.
-        null = the kernel's default.
-      '';
-    };
-
     wcn6855Firmware = lib.mkOption {
       type = lib.types.nullOr (lib.types.submodule {
         options = {
@@ -85,22 +72,5 @@ in
       networking.wireless.iwd.enable = true;
     }
 
-    ############################################################
-    # Card powered during sleep
-    ############################################################
-    #
-    # kepler (QCNFA765, ath11k_pci), 2026-12-29: with the driver loaded the
-    # card survived 10 of 11 wakes (one "failed to resume core: -110" on
-    # 7.3.9, then hung until a long power-off). Unloading the driver around
-    # sleep (tried first) made it worse: reloaded after the wake, the
-    # firmware crashed at once (MHI_CB_EE_RDDM), every time. A card coming
-    # back from no power is what fails, so it keeps its power (D3hot).
-    (lib.mkIf (cfg.noD3cold != null) (let
-      ids = lib.splitString ":" cfg.noD3cold;
-    in {
-      services.udev.extraRules = ''
-        ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x${builtins.elemAt ids 0}", ATTR{device}=="0x${builtins.elemAt ids 1}", ATTR{d3cold_allowed}="0"
-      '';
-    }))
   ]);
 }
