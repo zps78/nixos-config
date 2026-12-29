@@ -73,6 +73,10 @@ let
     # fortnightly, so a failure alerts at once (grace 0) instead of waiting two weeks
     skyroster-history   = { what = "history before the nightly window"; cmd = "sync --history"; when = "*-*-01,15 01:30:00"; timeout = "3h"; grace = "0"; };
     skyroster-digest    = { what = "colleagues' daily email";       cmd = "digest";      when = "*-*-* 20:10:00";             timeout = "20min"; grace = "0"; };
+    # every 15 min (user 2026-12-29): our events on the colleagues' Google calendars put back as the
+    # state has them, when edited or deleted by hand - from the state only (no SkyRoster requests),
+    # only what changed since the last round (Google sync token); skips a round while a sync runs
+    skyroster-repair    = { what = "put back hand edits, colleagues' Google calendars"; cmd = "repair"; when = "*:00/15:00"; timeout = "15min"; grace = "3"; };
   };
   login = pkgs.writeShellScriptBin "skyroster-login" ''
     exec env ${env} ${pkgs.python3}/bin/python3 -I ${script} login

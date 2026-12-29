@@ -20,6 +20,9 @@
   skyroster.py gmail-login   once: Google sign-in to send the colleagues' daily email (send only)
   skyroster.py digest [--dry-run] [--person KEY]
                        the colleagues' daily email: what changed since the last one (net)
+  skyroster.py repair [--dry-run] [--person KEY]
+                       every 15 min: our events on the colleagues' Google calendars put back
+                       from the state if edited or deleted by hand (no SkyRoster requests)
   skyroster.py types FROM [TO]  shift + leave/duty types seen, with counts
 
 The session (OIDC refresh token of the roster web client) lives in
@@ -1950,6 +1953,159 @@ def cmd_digest(dry=False, only=None):
         raise SystemExit("digest failing - " + "; ".join(failures))
 
 
+# ---------------------------------------------------------------- repair: hand edits on the colleagues' Google calendars
+# Every 15 min (user 2026-12-29): our events on the colleagues' Google calendars are put back as
+# the state says they should be - edited by hand (title, times, description, colour...) or
+# deleted (back under a new iCalUID, see GoogleCal._put). From the state alone: no SkyRoster
+# requests; the hourly sync stays the only one that reads the roster. Google's sync token means
+# each round only fetches what changed since the last one (nothing, most of the time). Events
+# the colleagues created themselves are left alone (user 2026-12-29). Not for my own calendar
+# (Nextcloud).
+
+def _g_when(w):
+    """A Google start/end, comparable: ("date", "YYYY-MM-DD") or ("t", epoch seconds)."""
+    if not w:
+        return None
+    if w.get("date"):
+        return ("date", w["date"])
+    s = w.get("dateTime") or ""
+    if not s:
+        return None
+    if s.endswith("Z") or re.search(r"[+-]\d\d:\d\d$", s):
+        from datetime import datetime
+        return ("t", int(datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()))
+    # no offset: wall time in the event's zone - ours are Lisbon, this host's zone (as everywhere here)
+    return ("t", int(time.mktime(time.strptime(s[:19], "%Y-%m-%dT%H:%M:%S"))))
+
+
+def g_norm(ev):
+    """The fields a hand edit can change, as Google returns them (defaults filled in)."""
+    return {"summary": ev.get("summary") or "", "description": ev.get("description") or "",
+            "location": ev.get("location") or "", "colorId": ev.get("colorId") or None,
+            "transparency": ev.get("transparency") or "opaque", "status": ev.get("status") or "confirmed",
+            "start": _g_when(ev.get("start")), "end": _g_when(ev.get("end"))}
+
+
+def repair_person(p, dry=False):
+    dav = GoogleCal(p)
+    if not dav.cal:
+        return
+    events = json.loads((p["state"] / "events.json").read_text()).get("events", {})
+    pf = p["state"] / "projection.json"
+    proj = {u: e for u, e in (json.loads(pf.read_text()) if pf.exists() else {}).items() if not u.startswith("_")}
+    want = {pu: pe for uid, e in {**events, **proj}.items() if e for pu, pe in dav.parts(uid, e)}
+
+    sf = p["state"] / "google-sync.json"
+    st = json.loads(sf.read_text()) if sf.exists() else {}
+    if st.get("cal") != dav.cal:                     # first round, or the calendar was made again
+        st = {}
+    fields = ("items(id,iCalUID,status,summary,description,location,colorId,transparency,start,end,"
+              "extendedProperties),nextPageToken,nextSyncToken")
+    while True:
+        full = not st.get("token")
+        q = {"maxResults": "2500", "fields": fields, **({"showDeleted": "false"} if full else {"syncToken": st["token"]})}
+        items, token, expired = [], None, False
+        while True:
+            code, page = dav.req("GET", dav.ev_path() + "?" + urllib.parse.urlencode(q), ok=(410,))
+            if code == 410:                          # the sync token expired: one full listing again
+                expired = True
+                break
+            items += page.get("items", [])
+            if page.get("nextPageToken"):
+                q["pageToken"] = page["nextPageToken"]
+            else:
+                token = page.get("nextSyncToken")
+                break
+        if not expired:
+            break
+        st = {}
+
+    ids = st.get("ids", {})                          # Google event id -> our (part) uid
+    tries = st.get("tries", {})                      # our uid -> rounds in a row it was put back
+    back = {g: u for u, g in dav.alias.items()}
+    ours = lambda i: ((i.get("extendedProperties") or {}).get("private") or {}).get("source") == "kraken-skyroster"
+    edited, deleted, live = [], [], set()
+    for i in items:
+        if i.get("status") == "cancelled":           # deleted (or moved away): only its id is left
+            pu = ids.pop(i["id"], None)
+            if pu in want:
+                deleted.append(pu)
+            continue
+        if not ours(i):                              # theirs: left alone
+            continue
+        pu = back.get(i.get("iCalUID"), i.get("iCalUID"))
+        ids[i["id"]] = pu
+        live.add(pu)
+        if pu not in want:                           # ours but not in the state: the hourly sync's business
+            continue
+        got, should = g_norm(i), g_norm({**dav.body(pu, want[pu]), "iCalUID": dav.gid(pu)})
+        if got != should:
+            edited.append((pu, i["id"], [k for k in should if got[k] != should[k]]))
+    if full:                                         # a full listing also shows what is missing altogether
+        deleted += [pu for pu in want if pu not in live and pu not in deleted]
+
+    done = {}
+    for pu, eid, diff in edited:
+        if tries.get(pu, 0) >= 3:                    # put back 3 rounds running and still different: our
+            print(f"{p['key']}: {pu} still differs in {', '.join(diff)} - not put back again")   # comparison, not a person
+            done[pu] = tries[pu]
+            continue
+        print(f"{p['key']}: {pu} edited by hand ({', '.join(diff)}){' - would put back' if dry else ' - put back'}")
+        if not dry:
+            dav.ids[pu] = eid
+            dav._put(pu, want[pu])
+        done[pu] = tries.get(pu, 0) + 1
+    for pu in deleted:
+        print(f"{p['key']}: {pu} deleted by hand{' - would recreate' if dry else ' - recreated'}")
+        if not dry:
+            dav.ids.pop(pu, None)
+            dav._put(pu, want[pu])
+            ids[dav.ids[pu]] = pu
+    if dry:
+        print(f"{p['key']}: {len(items)} {'events' if full else 'changes'} looked at, "
+              f"{len(edited)} edited, {len(deleted)} deleted (dry run, nothing written)")
+        return
+    tmp = sf.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"cal": dav.cal, "token": token, "ids": ids, "tries": done}))
+    os.replace(tmp, sf)
+
+
+def cmd_repair(dry=False, only=None):
+    import fcntl
+    grace = float(os.environ.get("SKYROSTER_GRACE_HOURS", "3"))
+    lock = open(STATE_DIR / "lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)   # a sync is writing: it wins, next round
+    except BlockingIOError:
+        print("a sync is running - next round")
+        return
+    failures = []
+    for p in all_people(include_disabled=bool(only)):
+        if p["sink"] != "google" or only not in (None, p["key"]):
+            continue
+        if not (p["state"] / "events.json").exists() or not (p["state"] / "google-calendar.json").exists():
+            continue                                 # no first fill yet (skyroster-onboard)
+        failing = p["state"] / "failing-since-repair"
+        try:
+            repair_person(p, dry)
+            failing.unlink(missing_ok=True)
+        except LoginNeeded:
+            raise
+        except Exception as e:
+            if dry:
+                failures.append(f"{p['key']}: {e!r}")
+                continue
+            since = float(failing.read_text()) if failing.exists() else time.time()
+            failing.write_text(str(since))
+            hours = (time.time() - since) / 3600
+            if hours >= grace:
+                failures.append(f"{p['key']}: failing for {hours:.1f} h: {e!r}")
+            else:
+                print(f"{p['key']}: repair failed ({e!r}); retrying next round - alert after {grace:g} h")
+    if failures:
+        raise SystemExit("repair failing - " + "; ".join(failures))
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
     if cmd == "login":
@@ -2046,6 +2202,8 @@ if __name__ == "__main__":
         cmd_google_login()
     elif cmd == "gmail-login":    # once: Google sign-in to send the colleagues' daily email (send only)
         cmd_google_login(GMAIL_SCOPE, GMAIL_TOKEN)
+    elif cmd == "repair":         # every 15 min: hand edits on the colleagues' Google calendars put back
+        cmd_repair(dry="--dry-run" in sys.argv, only=sys.argv[sys.argv.index("--person") + 1] if "--person" in sys.argv else None)
     elif cmd == "digest":         # the colleagues' daily email
         cmd_digest(dry="--dry-run" in sys.argv, only=sys.argv[sys.argv.index("--person") + 1] if "--person" in sys.argv else None)
     elif cmd == "people":     # the team list, to pick colleagues for the config (name, short name, id)
