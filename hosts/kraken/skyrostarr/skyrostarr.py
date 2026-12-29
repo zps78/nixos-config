@@ -1,45 +1,45 @@
 #!/usr/bin/env python3
 """SkyRoster (work roster) -> Nextcloud calendar.
 
-  skyroster.py login   one-time / monthly: print a login link, read back the
+  skyrostarr.py login   one-time / monthly: print a login link, read back the
                        address the browser lands on, store the session
-  skyroster.py status  show how long the stored session lasts (no secrets)
-  skyroster.py sync [--full] [--dry-run]
+  skyrostarr.py status  show how long the stored session lasts (no secrets)
+  skyrostarr.py sync [--full] [--dry-run]
                        mirror the roster into the Nextcloud calendar: hourly window
                        (today-7..+60; my changes go out by WhatsApp) or --full (from 3 months back to +1 year
                        to +120; past changes only in the journal)
-  skyroster.py sync --history   from SKYROSTER_HISTORY_FROM (2026-01-01) up to where --full
+  skyrostarr.py sync --history   from SKYROSTARR_HISTORY_FROM (2026-01-01) up to where --full
                        starts: months SkyRoster back-fills late; empty months are fine
-  skyroster.py sync --onboard N   the first fill of up to N newly enabled colleagues (the
+  skyrostarr.py sync --onboard N   the first fill of up to N newly enabled colleagues (the
                        regular runs skip them until then)
-  skyroster.py sync ... --person KEY   only that person (me or a colleague key); --colleagues: all
+  skyrostarr.py sync ... --person KEY   only that person (me or a colleague key); --colleagues: all
                        but me; --dry-run lists
                        each event with its colour and description
-  skyroster.py people  the team (name, short name, id) to pick colleagues for the config
-  skyroster.py google-login  once: Google sign-in (the calendars this app creates for colleagues)
-  skyroster.py digest [--dry-run] [--person KEY] [--whatsapp]
+  skyrostarr.py people  the team (name, short name, id) to pick colleagues for the config
+  skyrostarr.py google-login  once: Google sign-in (the calendars this app creates for colleagues)
+  skyrostarr.py digest [--dry-run] [--person KEY] [--whatsapp]
                        WhatsApp: what changed since the last message (net); --whatsapp = the
                        after-sync one (whatsapp.json), else the daily summary (digest.json, timer off)
-  skyroster.py repair [--dry-run] [--person KEY]
+  skyrostarr.py repair [--dry-run] [--person KEY]
                        every 15 min: our events on the colleagues' Google calendars put back
                        from the state if edited or deleted by hand (no SkyRoster requests)
-  skyroster.py types FROM [TO]  shift + leave/duty types seen, with counts
-  skyroster.py settings [export]   where people + settings come from (the web page's database,
+  skyrostarr.py types FROM [TO]  shift + leave/duty types seen, with counts
+  skyrostarr.py settings [export]   where people + settings come from (the web page's database,
                        settings.py); export = them as config JSON (a backup for agenix)
 
 The session (OIDC refresh token of the roster web client) lives in
-$SKYROSTER_STATE/session.json, mode 0600. Nothing here prints a token.
+$SKYROSTARR_STATE/session.json, mode 0600. Nothing here prints a token.
 """
 import base64, hashlib, json, os, re, secrets, sys, time, urllib.parse, urllib.request, urllib.error
 from pathlib import Path
 
 # Everything specific to the roster system (login server, client, API address and
 # paths, shift-type IDs) lives in a private JSON file outside the public repo:
-# $SKYROSTER_CONFIG, or the systemd credential "config" (agenix on kraken).
+# $SKYROSTARR_CONFIG, or the systemd credential "config" (agenix on kraken).
 #   {"issuer": ..., "client_id": ..., "redirect_uri": ..., "api": ...,
 #    "paths": {"me": ..., "roster": ".../{emp}", "leave": ..., "duty": ...},
 #    "shift_codes": {"<type id>": "M06", ...}}
-_cfg_file = os.environ.get("SKYROSTER_CONFIG") or os.path.join(os.environ.get("CREDENTIALS_DIRECTORY", "/run/agenix"), "config" if os.environ.get("CREDENTIALS_DIRECTORY") else "skyroster-config")
+_cfg_file = os.environ.get("SKYROSTARR_CONFIG") or os.path.join(os.environ.get("CREDENTIALS_DIRECTORY", "/run/agenix"), "config" if os.environ.get("CREDENTIALS_DIRECTORY") else "skyrostarr-config")
 CFG = json.loads(Path(_cfg_file).read_text())
 ISSUER = CFG["issuer"]
 TOKEN_URL = f"{ISSUER}/protocol/openid-connect/token"
@@ -52,13 +52,13 @@ PATHS = CFG["paths"]
 REDIRECT_URI = CFG["redirect_uri"]
 # The CDN in front of the roster system blocks the default Python client name;
 # identify honestly instead - never pose as a browser.
-UA = "skyroster-sync/1.0 (personal roster to calendar)"
+UA = "skyrostarr/1.0 (personal roster to calendar)"
 
-STATE_DIR = Path(os.environ.get("SKYROSTER_STATE", "/var/lib/skyroster-sync"))
+STATE_DIR = Path(os.environ.get("SKYROSTARR_STATE", "/var/lib/skyrostarr"))
 SESSION = STATE_DIR / "session.json"
 
 # Who is synced and how (people, e-mail, WhatsApp, night view, ...) comes from the settings
-# database the web page edits (settings.py, $SKYROSTER_STATE/settings/settings.db), seeded
+# database the web page edits (settings.py, $SKYROSTARR_STATE/settings/settings.db), seeded
 # from the private config on first use; read once, at the start of each run.
 # (python -I leaves the script's own folder off sys.path: put it back for settings.py.)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -121,7 +121,7 @@ def load(missing_ok=False):
     if not SESSION.exists():
         if missing_ok:
             return None
-        raise LoginNeeded("no session - run: sudo skyroster-login")
+        raise LoginNeeded("no session - run: sudo skyrostarr-login")
     return json.loads(SESSION.read_text())
 
 
@@ -143,7 +143,7 @@ def cmd_login():
     state = secrets.token_urlsafe(16)
     url = AUTH_URL + "?" + urllib.parse.urlencode({
         "client_id": CLIENT_ID, "redirect_uri": REDIRECT_URI, "response_type": "code",
-        "response_mode": "query", "scope": os.environ.get("SKYROSTER_SCOPE", "openid offline_access"), "state": state,
+        "response_mode": "query", "scope": os.environ.get("SKYROSTARR_SCOPE", "openid offline_access"), "state": state,
         "code_challenge": challenge, "code_challenge_method": "S256",
     })
     print("1. Open this link in your browser and sign in (Microsoft as usual):\n")
@@ -173,7 +173,7 @@ def refresh():
                                     "refresh_token": s["refresh_token"]})
     except SystemExit as e:
         if "invalid_grant" in str(e):
-            raise LoginNeeded(f"SkyRoster login expired or revoked ({e}) - log in again: sudo skyroster-login")
+            raise LoginNeeded(f"SkyRoster login expired or revoked ({e}) - log in again: sudo skyrostarr-login")
         raise
     return save(tok)
 
@@ -200,14 +200,14 @@ def api(method, path, body=None):
 LOCAL_TZ = "Europe/Lisbon"   # SkyRoster times are local wall-clock times without an offset
 # hourly run: last week + near future; nightly full run: from the 1st of the month FULL_PAST_MONTHS
 # back (rolling - a fixed start would grow every month; SkyRoster has nothing before Sep 2026)
-HOURLY_PAST = int(os.environ.get("SKYROSTER_HOURLY_PAST_DAYS", "7"))
-HOURLY_FUTURE = int(os.environ.get("SKYROSTER_HOURLY_FUTURE_DAYS", "60"))
-FULL_FROM = os.environ.get("SKYROSTER_FULL_FROM")          # fixed start (overrides the rolling one)
-FULL_PAST_MONTHS = int(os.environ.get("SKYROSTER_FULL_PAST_MONTHS", "3"))
+HOURLY_PAST = int(os.environ.get("SKYROSTARR_HOURLY_PAST_DAYS", "7"))
+HOURLY_FUTURE = int(os.environ.get("SKYROSTARR_HOURLY_FUTURE_DAYS", "60"))
+FULL_FROM = os.environ.get("SKYROSTARR_FULL_FROM")          # fixed start (overrides the rolling one)
+FULL_PAST_MONTHS = int(os.environ.get("SKYROSTARR_FULL_PAST_MONTHS", "3"))
 # fortnightly history run: from here up to the day before full_from() - the months the nightly
 # run no longer covers. Empty in SkyRoster for now (Jan-Aug 2026, checked 12-23); expected to be
 # back-filled (user 2026-12-26)
-HISTORY_FROM = os.environ.get("SKYROSTER_HISTORY_FROM", "2026-01-01")
+HISTORY_FROM = os.environ.get("SKYROSTARR_HISTORY_FROM", "2026-01-01")
 
 
 def full_from(now):
@@ -217,8 +217,8 @@ def full_from(now):
     t = time.localtime(now)
     y, m = divmod(t.tm_year * 12 + t.tm_mon - 1 - FULL_PAST_MONTHS, 12)
     return f"{y:04d}-{m + 1:02d}-01"
-FULL_FUTURE = int(os.environ.get("SKYROSTER_FULL_FUTURE_DAYS", "365"))   # a year: leave requested far ahead
-OFF_DAYS = os.environ.get("SKYROSTER_OFF_DAYS", "1") == "1"   # DC/DS as all-day "free" events
+FULL_FUTURE = int(os.environ.get("SKYROSTARR_FULL_FUTURE_DAYS", "365"))   # a year: leave requested far ahead
+OFF_DAYS = os.environ.get("SKYROSTARR_OFF_DAYS", "1") == "1"   # DC/DS as all-day "free" events
 
 # Shift codes: CFG["shift_codes"] overrides > the system's own codes (shift types list,
 # PATHS["shift_types"]) > a code built from the start time (M <12:00, T 12-21, N 22+).
@@ -904,7 +904,7 @@ def to_ics(uid, e):
         when = [f"DTSTART;VALUE=DATE:{e['start']}", f"DTEND;VALUE=DATE:{endd}"]
     else:
         when = [f"DTSTART;TZID={LOCAL_TZ}:{e['start']}", f"DTEND;TZID={LOCAL_TZ}:{e['end']}"]
-    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//kraken//skyroster-sync//EN", "CALSCALE:GREGORIAN",
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//kraken//skyrostarr//EN", "CALSCALE:GREGORIAN",
              *([] if e["allday"] else VTIMEZONE.split("\n")),
              "BEGIN:VEVENT", f"UID:{uid}", "DTSTAMP:" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
              *when, f"SUMMARY:{ics_escape(e['summary'])}", *([f"DESCRIPTION:{ics_escape(e['desc'])}"] if e.get("desc") else []),
@@ -968,7 +968,7 @@ class CalDAV:
         pw_file = os.environ.get("NEXTCLOUD_PASSWORD_FILE") or os.path.join(os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent"), "nextcloud")
         pw = Path(pw_file).read_text().strip()
         self.auth = "Basic " + base64.b64encode(f"{self.user}:{pw}".encode()).decode()
-        self.cal = f"/remote.php/dav/calendars/{self.user}/{os.environ.get('SKYROSTER_CALENDAR', 'roster')}/"
+        self.cal = f"/remote.php/dav/calendars/{self.user}/{os.environ.get('SKYROSTARR_CALENDAR', 'roster')}/"
 
     def req(self, method, path, body=None, headers=None, ok=(200, 201, 204, 207)):
         h = {"Authorization": self.auth, "User-Agent": UA, **(headers or {})}
@@ -986,7 +986,7 @@ class CalDAV:
         if st == 404:
             self.req("MKCALENDAR", self.cal, f"""<?xml version="1.0" encoding="utf-8"?>
 <c:mkcalendar xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:set><d:prop>
-<d:displayname>{os.environ.get("SKYROSTER_CALENDAR_NAME", "SkyRostarr")}</d:displayname>
+<d:displayname>{os.environ.get("SKYROSTARR_CALENDAR_NAME", "SkyRostarr")}</d:displayname>
 <c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set>
 </d:prop></d:set></c:mkcalendar>""", {"Content-Type": "application/xml"})
             print("created calendar", self.cal)
@@ -1025,8 +1025,8 @@ class CalDAV:
 
 # ---------------------------------------------------------------- Google Calendar (colleagues)
 # The same event dicts through the Calendar API (Google's CalDAV would drop the colours).
-# Sign-in: `skyroster google-login` (the family sync's OAuth "Desktop app" client, its own
-# token in $SKYROSTER_STATE/google-token.json), scope calendar.app.created = only calendars
+# Sign-in: `skyrostarr google-login` (the family sync's OAuth "Desktop app" client, its own
+# token in $SKYROSTARR_STATE/google-token.json), scope calendar.app.created = only calendars
 # this app made itself - never the primary or the family calendar. So the sync creates each
 # colleague's calendar and keeps its id in their state dir; the user shares it in the UI.
 
@@ -1086,7 +1086,7 @@ def google_access(token_file=None, login="google-login"):
     """a fresh access token from a stored Google sign-in"""
     token_file = token_file or GOOGLE_TOKEN
     if not token_file.exists():
-        raise LoginNeeded(f"no Google sign-in - run: sudo skyroster {login}")
+        raise LoginNeeded(f"no Google sign-in - run: sudo skyrostarr {login}")
     c, t = google_client(), json.loads(token_file.read_text())
     body = urllib.parse.urlencode({"client_id": c["client_id"], "client_secret": c["client_secret"],
                                    "refresh_token": t["refresh_token"], "grant_type": "refresh_token"}).encode()
@@ -1095,7 +1095,7 @@ def google_access(token_file=None, login="google-login"):
             return json.load(r)["access_token"]
     except urllib.error.HTTPError as e:
         if e.code in (400, 401):
-            raise LoginNeeded(f"Google sign-in rejected (HTTP {e.code}) - log in again: sudo skyroster {login}")
+            raise LoginNeeded(f"Google sign-in rejected (HTTP {e.code}) - log in again: sudo skyrostarr {login}")
         raise
 
 
@@ -2085,7 +2085,7 @@ def repair_person(p, dry=False):
 
 def cmd_repair(dry=False, only=None):
     import fcntl
-    grace = float(os.environ.get("SKYROSTER_GRACE_HOURS", "3"))
+    grace = float(os.environ.get("SKYROSTARR_GRACE_HOURS", "3"))
     lock = open(STATE_DIR / "lock", "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)   # a sync is writing: it wins, next round
@@ -2097,7 +2097,7 @@ def cmd_repair(dry=False, only=None):
         if p["sink"] != "google" or only not in (None, p["key"]):
             continue
         if not (p["state"] / "events.json").exists() or not (p["state"] / "google-calendar.json").exists():
-            continue                                 # no first fill yet (skyroster-onboard)
+            continue                                 # no first fill yet (skyrostarr-onboard)
         # a sync of theirs failing: it may have written Google before failing, the state is saved only at
         # the end - Google can be AHEAD of the state (2026-12-29: two descriptions), and putting back
         # would undo our own newer writes. Wait for their next good sync.
@@ -2140,7 +2140,7 @@ if __name__ == "__main__":
         # hourly run and only fails the unit once it has lasted GRACE_H hours.
         # Each person has their own grace; one person failing never stops the others.
         import fcntl
-        GRACE_H = float(os.environ.get("SKYROSTER_GRACE_HOURS", "3"))
+        GRACE_H = float(os.environ.get("SKYROSTARR_GRACE_HOURS", "3"))
         full, dry, history = "--full" in sys.argv, "--dry-run" in sys.argv, "--history" in sys.argv
         STATIC_REFRESH = full                    # the nightly run refreshes the daily static lists
         only = sys.argv[sys.argv.index("--person") + 1] if "--person" in sys.argv else None
@@ -2150,7 +2150,7 @@ if __name__ == "__main__":
         if not people:
             raise SystemExit(f"no person {only!r} (keys: {', '.join(p['key'] for p in all_people(include_disabled=True))})")
         # A newly enabled colleague's first fill is slow (~500 Google events, ~5 min). The regular runs
-        # leave them to `sync --onboard N` (skyroster-onboard, hourly): N at a time, the whole window,
+        # leave them to `sync --onboard N` (skyrostarr-onboard, hourly): N at a time, the whole window,
         # the lock taken per person so the regular runs only ever wait for one (user 2026-12-24).
         onboard = int(sys.argv[sys.argv.index("--onboard") + 1]) if "--onboard" in sys.argv else 0
         new = lambda p: not p["own"] and not (p["state"] / "events.json").exists()
@@ -2162,7 +2162,7 @@ if __name__ == "__main__":
         elif not only:
             waiting = [p["key"] for p in people if new(p)]
             if waiting:
-                print(f"{len(waiting)} colleagues waiting for their first fill (skyroster-onboard): {', '.join(waiting)}")
+                print(f"{len(waiting)} colleagues waiting for their first fill (skyrostarr-onboard): {', '.join(waiting)}")
             people = [p for p in people if not new(p)]
         for p in people:                         # my employee id too: I am in the team lists like everyone
             if not p["emp"]:
@@ -2232,7 +2232,7 @@ if __name__ == "__main__":
     elif cmd == "digest":         # the daily summary (timer off since 2026-12-29); --whatsapp: the after-sync step by hand
         cmd_digest(dry="--dry-run" in sys.argv, only=sys.argv[sys.argv.index("--person") + 1] if "--person" in sys.argv else None,
                    after_sync="--whatsapp" in sys.argv)
-    elif cmd == "settings":   # skyroster settings [export]: where people come from; export = JSON for agenix
+    elif cmd == "settings":   # skyrostarr settings [export]: where people come from; export = JSON for agenix
         if sys.argv[2:3] == ["export"]:
             print(json.dumps(SETTINGS.export(STATE_DIR), indent=1, ensure_ascii=False))
         else:
@@ -2244,9 +2244,9 @@ if __name__ == "__main__":
             print(f"  {nice_name(pd.get('displayName') or ''):<34} {pd.get('abbreviation') or '':<6} {e.get('id')}")
         on = all_people()
         print(f"syncing: {', '.join(f'{p["key"]} = {p["name"]}' for p in on)}; in the config but off: {len(all_people(True)) - len(on)}")
-    elif cmd == "types":      # skyroster types YYYY-MM-DD [YYYY-MM-DD]
+    elif cmd == "types":      # skyrostarr types YYYY-MM-DD [YYYY-MM-DD]
         cmd_types(*sys.argv[2:4])
-    elif cmd == "get":   # development: skyroster.py get /path ['{"json": "body"}' -> POST; "@me" = my employee id]
+    elif cmd == "get":   # development: skyrostarr.py get /path ['{"json": "body"}' -> POST; "@me" = my employee id]
         body = None
         if len(sys.argv) > 3:
             raw = sys.argv[3]

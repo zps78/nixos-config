@@ -39,7 +39,7 @@ in
     ./home-assistant.nix           # Home Assistant container on :8123 (LAN + tailnet), BLE via host BlueZ
     ./strata.nix                   # local LLM (Qwen4) for ONLYOFFICE/FreeCAD, on demand on :8091
     ./immich.nix                   # Immich (native, 2026-11-29): photos on vault/photos
-    ./skyroster-sync.nix           # hourly work roster (SkyRoster) -> Nextcloud calendar "roster", ntfy on changes
+    ./skyrostarr.nix               # SkyRostarr: work roster (SkyRoster) -> calendars, WhatsApp on changes, settings page
     ./eschooling-sync.nix          # every 6 h: school calendar (lessons, assessments + reminders) -> Nextcloud
     ./family-calendar-sync.nix     # every 10 min: that calendar <-> the Google family calendar (two-way)
     ./uniwatch.nix                 # every 2 h: university application status page -> ntfy on any change

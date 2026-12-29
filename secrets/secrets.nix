@@ -143,13 +143,13 @@ in
   # NUT upsmon's password for kraken's own upsd (hosts/kraken/ups.nix) - random, never shown
   "nut-upsmon.age".publicKeys = [ zp-personal kraken-host ];
 
-  # kraken's SkyRoster -> Nextcloud sync (hosts/kraken/skyroster-sync.nix): the
+  # kraken's SkyRostarr (SkyRoster -> calendars, hosts/kraken/skyrostarr.nix): the
   # Nextcloud app password "skyroster" of user zp, one line, nothing else.
   # CalDAV only; revoke it under Nextcloud Settings > Security.
   "skyroster-nextcloud.age".publicKeys = [ zp-personal kraken-host ];
   # ... and its private config (JSON): the roster system's login server, client,
   # API address/paths and shift-type ids - kept out of the public repo.
-  "skyroster-config.age".publicKeys = [ zp-personal kraken-host ];
+  "skyrostarr-config.age".publicKeys = [ zp-personal kraken-host ];
 
   # kraken's school calendar sync (hosts/kraken/eschooling-sync.nix): the school
   # platform login - line 1 username, line 2 password, nothing else.

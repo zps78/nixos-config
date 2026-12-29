@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SkyRoster sync settings page: everyone who is synced, how, and how their last runs went.
+"""SkyRostarr settings page: everyone who is synced, how, and how their last runs went.
 
   /            the people: on/off, calendar, e-mail, WhatsApp, night view, last sync, problems
   /p/KEY       one person: edit, the next three weeks as their calendar has them, their changes
@@ -18,8 +18,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import settings as S
 
-STATE = Path(os.environ.get("SKYROSTER_STATE", "/var/lib/skyroster-sync"))
-PORT = int(os.environ.get("SKYROSTER_WEB_PORT", "8099"))
+STATE = Path(os.environ.get("SKYROSTARR_STATE", "/var/lib/skyrostarr"))
+PORT = int(os.environ.get("SKYROSTARR_WEB_PORT", "8099"))
 PREVIEW_DAYS = 21
 NIGHT_LABEL = {"whole": "whole (22:00-08:00)", "split": "split at midnight", "after-midnight": "only 00:00-08:00"}
 DEFAULT_COLORS = {"TS": "yellow", "BHT": "red", "holiday": "sandybrown", "rotation": "#004454", "projection": "gray"}
@@ -103,13 +103,13 @@ def page(title, body, nav=""):
     links = "".join(f'<a href="{h}" class="{"on" if nav == n else ""}">{n}</a>'
                     for n, h in (("People", "/"), ("Settings", "/settings"), ("History", "/history")))
     return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            f'<title>{e(title)} · SkyRoster sync</title><style>{CSS}</style></head><body>'
-            f'<header><b>SkyRoster sync</b>{links}</header><main>{body}</main></body></html>')
+            f'<title>{e(title)} · SkyRostarr</title><style>{CSS}</style></head><body>'
+            f'<header><b>SkyRostarr</b>{links}</header><main>{body}</main></body></html>')
 
 
 def not_seeded():
     return page("Not set up", '<h1>Not set up yet</h1><p>The settings database is created by the next sync run '
-                '(it copies everyone from the private config once). Or now: <code>sudo skyroster settings</code></p>')
+                '(it copies everyone from the private config once). Or now: <code>sudo skyrostarr settings</code></p>')
 
 
 def people_page(st, msg=""):
@@ -269,7 +269,7 @@ def globals_from_form(form):
 
 # ---------------------------------------------------------------- server
 class H(BaseHTTPRequestHandler):
-    server_version = "skyroster-web"
+    server_version = "skyrostarr-web"
 
     def send(self, code, body, ctype="text/html; charset=utf-8", headers=()):
         b = body.encode()
@@ -353,5 +353,5 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
-    print(f"skyroster-web on http://127.0.0.1:{PORT}/ (state {STATE})", flush=True)
+    print(f"skyrostarr-web on http://127.0.0.1:{PORT}/ (state {STATE})", flush=True)
     srv.serve_forever()

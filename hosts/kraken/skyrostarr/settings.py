@@ -1,9 +1,9 @@
-"""SkyRoster sync settings: who is synced and how, editable in the web page (web.py).
+"""SkyRostarr settings: who is synced and how, editable in the web page (web.py).
 
 The private config (agenix) keeps what is specific to the roster system (login server,
 client, API, type ids, workplace, projection days). Everything a person would want to
 change - who is on, their calendar, e-mail, WhatsApp number, night view - lives here, in
-SQLite in the state dir: $SKYROSTER_STATE/settings/settings.db (root, 0700, on a
+SQLite in the state dir: $SKYROSTARR_STATE/settings/settings.db (root, 0700, on a
 snapshotted dataset).
 
   apply(cfg, state_dir)   the sync: seeds the database from the config the first time, then
