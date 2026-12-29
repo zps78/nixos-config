@@ -18,31 +18,57 @@ from pathlib import Path
 NIGHT_VIEWS = ("whole", "split", "after-midnight")
 SINKS = ("google", "nextcloud")
 # per person: what the page edits; everything else in an entry (projection_row, employee, ...) is shown, kept
-PERSON_FIELDS = ("enabled", "name", "calendar", "email", "emails", "phone", "phones", "whatsapp", "night_view",
+PERSON_FIELDS = ("enabled", "name", "calendar", "emails", "phones", "night_view",
                  "projection_off_only", "notify_when_back", "onboard_priority")
-ME_FIELDS = ("name", "phone", "phones", "whatsapp", "night_view")
-# colleagues: up to 4 e-mails and 2 mobiles (user 2026-12-29); the first of each is the one in use and
-# is also kept as "email" / "phone" (the sync reads those: gCalendar / Whatsapp description lines)
+ME_FIELDS = ("name", "phones", "night_view")
+# legacy single fields (seeded from the private config), read by contacts(), replaced on the first save
+LEGACY_CONTACT = ("email", "emails", "phone", "phones", "whatsapp")
+# Contacts (user 2026-12-29): up to 4 e-mails, each with a switch "share" (the calendar is meant to be
+# shared with this address - its "gCalendar:" description line), and up to 2 mobiles, each with a
+# switch "whatsapp" (this number gets the roster messages - its "Whatsapp:" line). Own entry: 1 mobile.
+#   "emails": [{"address": "...", "share": true}], "phones": [{"number": "351...", "whatsapp": false}]
 MAX_EMAILS, MAX_PHONES = 4, 2
 
 
-def slots(entry, many, one, n):
-    """the n form values for a list field (older entries have only the single field)"""
-    xs = list(entry.get(many) or ([entry[one]] if entry.get(one) else []))[:n]
-    return xs + [""] * (n - len(xs))
+def contacts(entry):
+    """(emails, phones) as lists of dicts, also from older entries: their single "email" was the
+    share-with address (share on), "whatsapp" the message number (on), "phone" shown only (off)"""
+    em, ph = entry.get("emails"), entry.get("phones")
+    if not (isinstance(em, list) and all(isinstance(x, dict) for x in em)):
+        em = [{"address": x, "share": i == 0} for i, x in enumerate(em or [])] if isinstance(em, list) else (
+            [{"address": entry["email"], "share": True}] if entry.get("email") else [])
+    if not (isinstance(ph, list) and all(isinstance(x, dict) for x in ph)):
+        ph = [{"number": x, "whatsapp": False} for x in ph] if isinstance(ph, list) else []
+        for n, wa in ((entry.get("whatsapp"), True), (entry.get("phone"), False)):
+            if n and n not in [x["number"] for x in ph]:
+                ph.append({"number": n, "whatsapp": wa})
+            elif n and wa:
+                next(x for x in ph if x["number"] == n)["whatsapp"] = True
+    return em, ph
 
 
-def set_list(entry, many, one, values):
-    """store a list field from form values: blanks dropped, duplicates once, first also as the single field"""
-    xs = []
-    for x in values:
-        if x and x.lower() not in [y.lower() for y in xs]:
-            xs.append(x)
-    entry.pop(many, None); entry.pop(one, None)
-    if xs:
-        entry[one] = xs[0]
-        if len(xs) > 1:
-            entry[many] = xs
+def set_contacts(entry, emails, phones):
+    """store from form rows [(value, switch)]: blanks dropped, duplicates once (switch on if any was)"""
+    def clean(rows, key, flag):
+        out = []
+        for v, on in rows:
+            if not v:
+                continue
+            same = [x for x in out if x[key].lower() == v.lower()]
+            if same:
+                same[0][flag] = same[0][flag] or on
+            else:
+                out.append({key: v, flag: bool(on)})
+        return out
+    for k in LEGACY_CONTACT:
+        entry.pop(k, None)
+    em, ph = clean(emails, "address", "share"), clean(phones, "number", "whatsapp")
+    if em:
+        entry["emails"] = em
+    if ph:
+        entry["phones"] = ph
+
+
 # never copied into the database: the projection days stay in the config (365 per person)
 CONFIG_ONLY = ("projection",)
 # top-level settings the page edits (defaults are the sync's own)
@@ -155,14 +181,15 @@ def validate_person(key, entry, everyone):
     errs = []
     if entry.get("night_view") and entry["night_view"] not in NIGHT_VIEWS:
         errs.append(f"night view must be one of {', '.join(NIGHT_VIEWS)}")
-    if entry.get("whatsapp") and not PHONE.match(entry["whatsapp"]):
-        errs.append("WhatsApp: digits only, country code first (e.g. 351...), 8-15 digits")
-    for x in entry.get("phones") or ([entry["phone"]] if entry.get("phone") else []):
-        if not PHONE.match(x):
-            errs.append(f"mobile {x!r}: digits only, country code first (e.g. 351...), 8-15 digits")
-    for x in entry.get("emails") or ([entry["email"]] if entry.get("email") else []):
-        if not EMAIL.match(x):
-            errs.append(f"e-mail {x!r} doesn't look like an address")
+    em, ph = contacts(entry)
+    for x in ph:
+        if not PHONE.match(x["number"]):
+            errs.append(f"mobile {x['number']!r}: digits only, country code first (e.g. 351...), 8-15 digits")
+    for x in em:
+        if not EMAIL.match(x["address"]):
+            errs.append(f"e-mail {x['address']!r} doesn't look like an address")
+    if len(em) > MAX_EMAILS or len(ph) > (1 if key == "me" else MAX_PHONES):
+        errs.append("too many e-mails or mobiles")
     if not (entry.get("name") or "").strip():
         errs.append("name can't be empty")
     if key != "me":

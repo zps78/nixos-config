@@ -43,7 +43,7 @@ form.card { background:var(--card); border:1px solid var(--line); border-radius:
 form.card label { color:var(--mute) } form.card .hint { grid-column:2; margin-top:-6px; font-size:13px; color:var(--mute) }
 input[type=text], input[type=email], input[type=tel], input[type=number], select, textarea { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); width:100%; max-width:420px }
 textarea { min-height:70px } button { font:inherit; padding:7px 16px; border:0; border-radius:6px; background:var(--acc); color:#fff; cursor:pointer }
-.row2 { grid-column:2 } .msg { padding:10px 14px; border-radius:8px; margin-bottom:14px; border:1px solid var(--line); background:var(--card) }
+.row2 { grid-column:2 } .pair { display:flex; gap:12px; align-items:center; max-width:560px } .pair label { white-space:nowrap; color:inherit; font-size:13px } .msg { padding:10px 14px; border-radius:8px; margin-bottom:14px; border:1px solid var(--line); background:var(--card) }
 .msg.bad { border-color:var(--bad) } .msg.ok { border-color:var(--ok) }
 .sw { display:inline-block; width:12px; height:12px; border-radius:3px; vertical-align:-1px; margin-right:6px; border:1px solid var(--line) }
 .cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:24px } @media (max-width:900px) { .cols { grid-template-columns:1fr } form.card { grid-template-columns:1fr } form.card .hint, .row2 { grid-column:1 } }
@@ -112,9 +112,13 @@ def not_seeded():
                 '(it copies everyone from the private config once). Or now: <code>sudo skyrostarr settings</code></p>')
 
 
-def more(c, k):
-    n = len(c.get(k) or []) - 1
-    return f' <span class="mute">+{n}</span>' if n > 0 else ""
+def pad(xs, n, blank):
+    return list(xs[:n]) + [dict(blank) for _ in range(n - len(xs))]
+
+
+def listed(xs, key, flag):
+    """people table: each value, ✓ when its switch is on"""
+    return "<br>".join(f'{e(x[key])}{" <span class=ok>✓</span>" if x.get(flag) else ""}' for x in xs)
 
 
 def people_page(st, msg=""):
@@ -129,17 +133,17 @@ def people_page(st, msg=""):
                   '<span class="warn">waiting for its first fill</span>' if waiting else
                   '<span class="mute">off</span>' if not on else f'<span class="ok">✓</span> {ago(last)}')
         name = c.get("name") or key
+        em, ph = S.contacts(c)
         rows.append(f'<tr class="{"" if on else "off"}"><td><a href="/p/{e(key)}">{e(name)}</a>'
                     f'{" <span class=tag>me</span>" if key == "me" else ""}<div class="mute small">{e(c.get("abbr") or key)}</div></td>'
                     f'<td>{"Nextcloud" if key == "me" else e(c.get("calendar"))}</td>'
-                    f'<td class="small">{e(c.get("email") or "")}{more(c, "emails")}</td><td class="small">{e(c.get("phone") or "")}{more(c, "phones")}</td>'
-                    f'<td class="small">{"✓" if c.get("whatsapp") else ""}</td>'
+                    f'<td class="small">{listed(em, "address", "share")}</td><td class="small">{listed(ph, "number", "whatsapp")}</td>'
                     f'<td class="small">{nv}</td><td class="small">{st_txt}</td></tr>')
     n_on = sum(1 for k, c in ppl.items() if k == "me" or c.get("enabled", True))
     body = (msg + f'<h1>People <span class="mute small">{n_on} synced of {len(ppl)}</span></h1>'
             f'<p class="mute small">Default night view: {e(NIGHT_LABEL.get(g.get("night_view") or "split"))}. '
             'Changes apply from the next sync run.</p>'
-            '<table><tr><th>Name</th><th>Calendar</th><th>E-mail</th><th>Phone</th><th>Messages</th><th>Night view</th><th>Last sync</th></tr>'
+            '<table><tr><th>Name</th><th>Calendar</th><th>E-mail <span class="mute">(✓ share)</span></th><th>Mobile <span class="mute">(✓ WhatsApp)</span></th><th>Night view</th><th>Last sync</th></tr>'
             + "".join(rows) + "</table>")
     return page("People", body, "People")
 
@@ -156,6 +160,7 @@ def person_page(st, key, errs=(), saved=False, form=None):
     g = st.globals()
     me = key == "me"
     chk = lambda f, d=False: " checked" if c.get(f, d) else ""
+    em, ph = S.contacts(c)
     nv_default = f'default ({NIGHT_LABEL.get(g.get("night_view") or "split")})'
     f = ['<form class="card" method="post">']
     if not me:
@@ -165,15 +170,16 @@ def person_page(st, key, errs=(), saved=False, form=None):
     if not me:
         f.append(f'<label>Calendar</label><input type="text" name="calendar" value="{e(c.get("calendar"))}">'
                  '<div class="hint">A new name renames their Google calendar on the next run.</div>'
-                 + "".join(f'<label>E-mail {i + 1}{" (Google)" if i == 0 else ""}</label><input type="email" name="email{i + 1}" value="{e(x)}">'
-                           for i, x in enumerate(S.slots(c, "emails", "email", S.MAX_EMAILS))) +
-                 '<div class="hint">E-mail 1 = their Google account: the calendar description\'s "gCalendar:" line (sharing is still done in Google). The others are only kept here.</div>')
-    phones = S.slots(c, "phones", "phone", 1 if me else S.MAX_PHONES)
-    f.append("".join(f'<label>Mobile {i + 1}</label><input type="tel" name="phone{i + 1}" value="{e(x)}" placeholder="351900000000">'
-                     for i, x in enumerate(phones)) +
-             '<div class="hint">Only shown: mobile 1 is the calendar description\'s "Whatsapp:" line. Sends nothing.</div>'
-             f'<label>WhatsApp messages</label><input type="tel" name="whatsapp" value="{e(c.get("whatsapp"))}" placeholder="351900000000">'
-             '<div class="hint">Filled in = they GET messages: after each sync when their roster changed (the first run only takes a snapshot).</div>'
+                 + "".join(f'<label>E-mail {i + 1}</label><div class="pair"><input type="email" name="email{i + 1}" value="{e(x["address"])}">'
+                           f'<label><input type="checkbox" name="share{i + 1}"{" checked" if x["share"] else ""}> share calendar</label></div>'
+                           for i, x in enumerate(pad(em, S.MAX_EMAILS, {"address": "", "share": False}))) +
+                 '<div class="hint">"Share calendar" = their calendar is meant to be shared with this address: a "gCalendar:" line in the '
+                 'calendar description. Sharing itself is still done in Google.</div>')
+    f.append("".join(f'<label>Mobile {i + 1}</label><div class="pair"><input type="tel" name="phone{i + 1}" value="{e(x["number"])}" placeholder="351900000000">'
+                     f'<label><input type="checkbox" name="wa{i + 1}"{" checked" if x["whatsapp"] else ""}> WhatsApp messages</label></div>'
+                     for i, x in enumerate(pad(ph, 1 if me else S.MAX_PHONES, {"number": "", "whatsapp": False}))) +
+             '<div class="hint">"WhatsApp messages" = this number GETS the roster messages after each sync when the roster changed '
+             '(the first run only takes a snapshot), and shows as a "Whatsapp:" line in the calendar description. Off = only kept here.</div>'
              f'<label>Night shifts</label><select name="night_view">{opt("", c.get("night_view"), nv_default)}'
              + "".join(opt(v, c.get("night_view"), NIGHT_LABEL[v]) for v in S.NIGHT_VIEWS) + '</select>'
              '<div class="hint">How 22:00-08:00 is drawn; existing nights are redrawn on the next run.</div>')
@@ -182,7 +188,7 @@ def person_page(st, key, errs=(), saved=False, form=None):
                  f'<label>When back</label><label style="color:inherit"><input type="checkbox" name="notify_when_back"{chk("notify_when_back")}> tell me when a switched-off person has shifts again</label>'
                  f'<label>Onboarding order</label><input type="number" name="onboard_priority" value="{e(c.get("onboard_priority", ""))}" placeholder="100">'
                  '<div class="hint">Lower goes first; only matters while waiting for the first fill.</div>')
-    ro = [(k, v) for k, v in ppl[key].items() if k not in S.PERSON_FIELDS + S.ME_FIELDS and not isinstance(v, (dict, list))]
+    ro = [(k, v) for k, v in ppl[key].items() if k not in S.PERSON_FIELDS + S.ME_FIELDS + S.LEGACY_CONTACT and not isinstance(v, (dict, list))]
     if ro:
         f.append('<label>Fixed</label><div class="small mute">' + " · ".join(f"{e(k)}: {e(v)}" for k, v in ro) + "</div>")
     f.append('<span></span><div><button>Save</button></div></form>')
@@ -246,12 +252,13 @@ def person_from_form(old, form, me):
     v = lambda k: (form.get(k) or [""])[0].strip()
     new = {k: x for k, x in old.items()}      # keep what the page doesn't edit (employee, abbr, sink, ...)
     new["name"] = v("name")
-    # lists: the first is the one in use (email = Google account, phone = description line), kept as email/phone too
-    phones = [S.clean_phone(v(f"phone{i + 1}")) for i in range(1 if me else S.MAX_PHONES)]
-    S.set_list(new, "phones", "phone", phones)
-    if not me:
-        S.set_list(new, "emails", "email", [v(f"email{i + 1}") for i in range(S.MAX_EMAILS)])
-    for k, val in (("whatsapp", S.clean_phone(v("whatsapp"))), ("night_view", v("night_view"))) + (
+    # e-mails with their "share" switch, mobiles with their "WhatsApp messages" switch
+    emails = [] if me else [(v(f"email{i + 1}"), f"share{i + 1}" in form) for i in range(S.MAX_EMAILS)]
+    if me:                                    # nothing to share: keep whatever the entry had
+        emails = [(x["address"], x["share"]) for x in S.contacts(old)[0]]
+    phones = [(S.clean_phone(v(f"phone{i + 1}")), f"wa{i + 1}" in form) for i in range(1 if me else S.MAX_PHONES)]
+    S.set_contacts(new, emails, phones)
+    for k, val in (("night_view", v("night_view")),) + (
             () if me else (("calendar", v("calendar")),)):
         if val:
             new[k] = val

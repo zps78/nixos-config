@@ -937,16 +937,14 @@ NIGHT_VIEWS = ("whole", "split", "after-midnight")
 
 
 def calendar_description(p, synced_at):
-    """The calendar's own description (user 2026-12-29), lines left out when unknown:
+    """The calendar's own description (user 2026-12-29):
          SkyRoster @ 2026.12.29 - 22:09      the last successful read from SkyRoster
-         gCalendar: <address>                the Google account to share the calendar with
-         Whatsapp: <number>                  "phone" (shown only), else the message number
+         gCalendar: <address>                each e-mail switched to "share" (settings page)
+         Whatsapp: <number>                  each mobile switched to get the WhatsApp messages
     Written after every run that read SkyRoster (one request per calendar)."""
     lines = [time.strftime("SkyRoster @ %Y.%m.%d - %H:%M", time.localtime(synced_at))]
-    if p.get("email"):
-        lines.append(f"gCalendar: {p['email']}")
-    if p.get("phone") or p.get("whatsapp"):
-        lines.append(f"Whatsapp: {p.get('phone') or p.get('whatsapp')}")
+    lines += [f"gCalendar: {a}" for a in p.get("share_emails") or []]
+    lines += [f"Whatsapp: {n}" for n in p.get("whatsapp") or []]
     return "\n".join(lines)
 
 
@@ -1550,20 +1548,26 @@ def my_id():
 # alerts, and their state in <state>/people/<key>/. Projection: each person's own (team) rotation
 # from the yearly draft, under "projection" in their entry (mine: CFG "projection").
 
+def contact_fields(c):
+    """from the settings' e-mails/mobiles and their switches: share_emails = the calendar is
+    meant to be shared with these; whatsapp = [numbers] that get the roster messages"""
+    em, ph = SETTINGS.contacts(c or {})
+    return {"share_emails": [x["address"] for x in em if x.get("share")],
+            "whatsapp": [x["number"] for x in ph if x.get("whatsapp")]}
+
+
 def all_people(include_disabled=False):
     out = [dict(key="me", name="me", emp=(CFG.get("me") or {}).get("employee"), own=True, notify=True, sink="nextcloud", state=STATE_DIR,
                 projection=CFG.get("projection"), night_view=night_view(CFG.get("me")),
-                whatsapp=(CFG.get("me") or {}).get("whatsapp"), phone=(CFG.get("me") or {}).get("phone"))]
+                **contact_fields(CFG.get("me")))]
     for k, c in (CFG.get("people") or {}).items():
         if include_disabled or c.get("enabled", True):
             out.append(dict(key=k, name=c.get("name", k), emp=c["employee"], own=False, notify=False,
-                            sink=c.get("sink", "google"), calendar=c.get("calendar"), email=c.get("email"),
+                            sink=c.get("sink", "google"), calendar=c.get("calendar"), **contact_fields(c),
                             onboard_priority=c.get("onboard_priority", 100), state=STATE_DIR / "people" / k,
                             projection=c.get("projection"),    # their own team's rotation, if given
                             projection_off_only=c.get("projection_off_only", False),
-                            night_view=night_view(c),      # how night shifts are drawn (split_parts)
-                            whatsapp=c.get("whatsapp"),    # number for the daily summary by WhatsApp (gowa)
-                            phone=c.get("phone")))         # only shown in the calendar's description
+                            night_view=night_view(c)))     # how night shifts are drawn (split_parts)
     return out
 
 
@@ -1972,8 +1976,11 @@ def cmd_digest(dry=False, only=None, after_sync=False):
                 print(f"--- {p['key']}: would send:\n{wa}\n")
             else:
                 try:
-                    send_whatsapp(p["whatsapp"], wa)
-                    print(f"{p['key']}: whatsapp sent ({len(wa.splitlines())} lines)")
+                    # each number switched on; one failing keeps the snapshot, so the next run sends
+                    # again - to all of them (rare: a repeat beats a lost message)
+                    for number in p["whatsapp"]:
+                        send_whatsapp(number, wa)
+                    print(f"{p['key']}: whatsapp sent to {len(p['whatsapp'])} ({len(wa.splitlines())} lines)")
                 except Exception as e:
                     if after_sync:
                         print(f"{p['key']}: whatsapp not sent ({e!r}) - next run tries again")
