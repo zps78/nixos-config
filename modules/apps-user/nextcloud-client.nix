@@ -25,8 +25,16 @@ let
     name = "nextcloud-client-${pkgs.nextcloud-client.version}-kde-style";
     paths = [ pkgs.nextcloud-client ];
     nativeBuildInputs = [ pkgs.makeWrapper ];
+    # D-Bus activation too (2026-12-29): the package's service file names its own binary, so
+    # the systemd service's wrapper reached the client over D-Bus, which started the plain
+    # one (no QML path: windows off the Noctalia theme) and the wrapper exited
     postBuild = ''
       wrapProgram $out/bin/nextcloud --prefix QML_IMPORT_PATH : ${qmlPath}
+      svc=$out/share/dbus-1/services/com.nextcloudgmbh.Nextcloud.service
+      grep -q "^Exec=${pkgs.nextcloud-client}/bin/nextcloud" "$svc" \
+        || { echo "nextcloud-client: $svc no longer execs the package's binary - check the D-Bus fix" >&2; exit 1; }
+      sed "s|^Exec=${pkgs.nextcloud-client}/bin/nextcloud|Exec=$out/bin/nextcloud|" "$svc" > svc.tmp
+      rm "$svc" && mv svc.tmp "$svc"
     '';
     inherit (pkgs.nextcloud-client) meta;
   };
