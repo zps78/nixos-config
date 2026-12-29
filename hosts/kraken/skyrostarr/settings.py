@@ -18,9 +18,31 @@ from pathlib import Path
 NIGHT_VIEWS = ("whole", "split", "after-midnight")
 SINKS = ("google", "nextcloud")
 # per person: what the page edits; everything else in an entry (projection_row, employee, ...) is shown, kept
-PERSON_FIELDS = ("enabled", "name", "calendar", "email", "phone", "whatsapp", "night_view",
+PERSON_FIELDS = ("enabled", "name", "calendar", "email", "emails", "phone", "phones", "whatsapp", "night_view",
                  "projection_off_only", "notify_when_back", "onboard_priority")
-ME_FIELDS = ("name", "phone", "whatsapp", "night_view")
+ME_FIELDS = ("name", "phone", "phones", "whatsapp", "night_view")
+# colleagues: up to 4 e-mails and 2 mobiles (user 2026-12-29); the first of each is the one in use and
+# is also kept as "email" / "phone" (the sync reads those: gCalendar / Whatsapp description lines)
+MAX_EMAILS, MAX_PHONES = 4, 2
+
+
+def slots(entry, many, one, n):
+    """the n form values for a list field (older entries have only the single field)"""
+    xs = list(entry.get(many) or ([entry[one]] if entry.get(one) else []))[:n]
+    return xs + [""] * (n - len(xs))
+
+
+def set_list(entry, many, one, values):
+    """store a list field from form values: blanks dropped, duplicates once, first also as the single field"""
+    xs = []
+    for x in values:
+        if x and x.lower() not in [y.lower() for y in xs]:
+            xs.append(x)
+    entry.pop(many, None); entry.pop(one, None)
+    if xs:
+        entry[one] = xs[0]
+        if len(xs) > 1:
+            entry[many] = xs
 # never copied into the database: the projection days stay in the config (365 per person)
 CONFIG_ONLY = ("projection",)
 # top-level settings the page edits (defaults are the sync's own)
@@ -135,10 +157,12 @@ def validate_person(key, entry, everyone):
         errs.append(f"night view must be one of {', '.join(NIGHT_VIEWS)}")
     if entry.get("whatsapp") and not PHONE.match(entry["whatsapp"]):
         errs.append("WhatsApp: digits only, country code first (e.g. 351...), 8-15 digits")
-    if entry.get("phone") and not PHONE.match(entry["phone"]):
-        errs.append("phone: digits only, country code first (e.g. 351...), 8-15 digits")
-    if entry.get("email") and not EMAIL.match(entry["email"]):
-        errs.append("e-mail doesn't look like an address")
+    for x in entry.get("phones") or ([entry["phone"]] if entry.get("phone") else []):
+        if not PHONE.match(x):
+            errs.append(f"mobile {x!r}: digits only, country code first (e.g. 351...), 8-15 digits")
+    for x in entry.get("emails") or ([entry["email"]] if entry.get("email") else []):
+        if not EMAIL.match(x):
+            errs.append(f"e-mail {x!r} doesn't look like an address")
     if not (entry.get("name") or "").strip():
         errs.append("name can't be empty")
     if key != "me":

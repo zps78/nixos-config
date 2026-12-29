@@ -112,6 +112,11 @@ def not_seeded():
                 '(it copies everyone from the private config once). Or now: <code>sudo skyrostarr settings</code></p>')
 
 
+def more(c, k):
+    n = len(c.get(k) or []) - 1
+    return f' <span class="mute">+{n}</span>' if n > 0 else ""
+
+
 def people_page(st, msg=""):
     ppl = st.people()
     g = st.globals()
@@ -127,7 +132,7 @@ def people_page(st, msg=""):
         rows.append(f'<tr class="{"" if on else "off"}"><td><a href="/p/{e(key)}">{e(name)}</a>'
                     f'{" <span class=tag>me</span>" if key == "me" else ""}<div class="mute small">{e(c.get("abbr") or key)}</div></td>'
                     f'<td>{"Nextcloud" if key == "me" else e(c.get("calendar"))}</td>'
-                    f'<td class="small">{e(c.get("email") or "")}</td><td class="small">{e(c.get("phone") or "")}</td>'
+                    f'<td class="small">{e(c.get("email") or "")}{more(c, "emails")}</td><td class="small">{e(c.get("phone") or "")}{more(c, "phones")}</td>'
                     f'<td class="small">{"✓" if c.get("whatsapp") else ""}</td>'
                     f'<td class="small">{nv}</td><td class="small">{st_txt}</td></tr>')
     n_on = sum(1 for k, c in ppl.items() if k == "me" or c.get("enabled", True))
@@ -160,10 +165,13 @@ def person_page(st, key, errs=(), saved=False, form=None):
     if not me:
         f.append(f'<label>Calendar</label><input type="text" name="calendar" value="{e(c.get("calendar"))}">'
                  '<div class="hint">A new name renames their Google calendar on the next run.</div>'
-                 f'<label>E-mail</label><input type="email" name="email" value="{e(c.get("email"))}">'
-                 '<div class="hint">Their Google account: the calendar description\'s "gCalendar:" line - sharing it is still done in Google.</div>')
-    f.append(f'<label>Phone</label><input type="tel" name="phone" value="{e(c.get("phone"))}" placeholder="351900000000">'
-             '<div class="hint">Only shown: the calendar description\'s "Whatsapp:" line. Sends nothing.</div>'
+                 + "".join(f'<label>E-mail {i + 1}{" (Google)" if i == 0 else ""}</label><input type="email" name="email{i + 1}" value="{e(x)}">'
+                           for i, x in enumerate(S.slots(c, "emails", "email", S.MAX_EMAILS))) +
+                 '<div class="hint">E-mail 1 = their Google account: the calendar description\'s "gCalendar:" line (sharing is still done in Google). The others are only kept here.</div>')
+    phones = S.slots(c, "phones", "phone", 1 if me else S.MAX_PHONES)
+    f.append("".join(f'<label>Mobile {i + 1}</label><input type="tel" name="phone{i + 1}" value="{e(x)}" placeholder="351900000000">'
+                     for i, x in enumerate(phones)) +
+             '<div class="hint">Only shown: mobile 1 is the calendar description\'s "Whatsapp:" line. Sends nothing.</div>'
              f'<label>WhatsApp messages</label><input type="tel" name="whatsapp" value="{e(c.get("whatsapp"))}" placeholder="351900000000">'
              '<div class="hint">Filled in = they GET messages: after each sync when their roster changed (the first run only takes a snapshot).</div>'
              f'<label>Night shifts</label><select name="night_view">{opt("", c.get("night_view"), nv_default)}'
@@ -238,8 +246,13 @@ def person_from_form(old, form, me):
     v = lambda k: (form.get(k) or [""])[0].strip()
     new = {k: x for k, x in old.items()}      # keep what the page doesn't edit (employee, abbr, sink, ...)
     new["name"] = v("name")
-    for k, val in (("phone", S.clean_phone(v("phone"))), ("whatsapp", S.clean_phone(v("whatsapp"))), ("night_view", v("night_view"))) + (
-            () if me else (("calendar", v("calendar")), ("email", v("email")))):
+    # lists: the first is the one in use (email = Google account, phone = description line), kept as email/phone too
+    phones = [S.clean_phone(v(f"phone{i + 1}")) for i in range(1 if me else S.MAX_PHONES)]
+    S.set_list(new, "phones", "phone", phones)
+    if not me:
+        S.set_list(new, "emails", "email", [v(f"email{i + 1}") for i in range(S.MAX_EMAILS)])
+    for k, val in (("whatsapp", S.clean_phone(v("whatsapp"))), ("night_view", v("night_view"))) + (
+            () if me else (("calendar", v("calendar")),)):
         if val:
             new[k] = val
         else:
