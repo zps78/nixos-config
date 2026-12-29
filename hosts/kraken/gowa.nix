@@ -55,6 +55,39 @@ let
       *)      echo "gowa pair <number> | status | send <number> <text> | logout"; exit 2 ;;
     esac
   '';
+
+  # Hourly (user 2026-12-29): is the linked device still logged in? WhatsApp drops it without the
+  # service noticing (it keeps running, just without a session), and the daily summary would only
+  # fail at 20:10 on a day with something to send. ONE ntfy when it goes, one when it's back - no
+  # reminders (user 2026-12-29); the state file remembers which was sent last. GOWA not answering
+  # (restarting, down) changes nothing here: the gowa unit's own failure alert covers that.
+  check = pkgs.writeShellScript "gowa-check" ''
+    set -uo pipefail
+    export PATH=${lib.makeBinPath [ pkgs.coreutils pkgs.curl pkgs.jq pkgs.gnused ]}:/run/current-system/sw/bin
+    f=/var/lib/gowa-check/last
+    auth=$(sed -n 's/^APP_BASIC_AUTH=//p' ${config.age.secrets.gowa-env.path})
+    if ! r=$(curl -sS --max-time 20 -u "$auth" -H "X-Device-Id: skyroster" "http://127.0.0.1:${port}/devices/skyroster/status"); then
+      echo "GOWA not answering - nothing decided"; exit 0
+    fi
+    case "$(jq -r '.results.is_logged_in' <<<"$r" 2>/dev/null)" in   # not // : it treats false as missing
+      true)  now=ok ;;
+      false) now=down ;;
+      *)     echo "unexpected answer: $r"; exit 0 ;;
+    esac
+    last=$(cat "$f" 2>/dev/null || echo ok)
+    echo "logged in: $now (last notified: $last)"
+    [ "$now" = "$last" ] && exit 0
+    if [ "$now" = down ]; then
+      printf '%s\n' \
+        "O dispositivo SkyRostarr perdeu a sessao no WhatsApp: os resumos por WhatsApp nao vao ser enviados." \
+        "Para voltar a ligar: sudo gowa pair <numero> e, no telemovel desse numero," \
+        "WhatsApp > Dispositivos ligados > Ligar um dispositivo > Ligar com numero de telefone." \
+        | ntfy-send "WhatsApp desligado (GOWA)" high warning
+    else
+      echo "O dispositivo SkyRostarr voltou a ter sessao no WhatsApp." \
+        | ntfy-send "WhatsApp ligado de novo (GOWA)" default white_check_mark
+    fi && echo "$now" > "$f"
+  '';
 in
 {
   age.secrets.gowa-env.file = ../../secrets/gowa-env.age;   # root 0400: APP_BASIC_AUTH=user:pass
@@ -109,4 +142,22 @@ in
   };
 
   myServices.alerts.failureUnits = lib.mkIf config.myServices.alerts.enable [ "gowa" ];
+
+  # the hourly session check above (root: it reads the basic-auth secret and the ntfy topic)
+  systemd.services.gowa-check = lib.mkIf config.myServices.alerts.enable {
+    description = "GOWA: is the WhatsApp linked device still logged in (one ntfy per change)";
+    after = [ "gowa.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = check;
+      StateDirectory = "gowa-check";
+      StateDirectoryMode = "0700";
+      PrivateTmp = true;
+      ProtectHome = true;
+    };
+  };
+  systemd.timers.gowa-check = lib.mkIf config.myServices.alerts.enable {
+    wantedBy = [ "timers.target" ];
+    timerConfig = { OnCalendar = "hourly"; RandomizedDelaySec = "5min"; Persistent = true; };
+  };
 }
