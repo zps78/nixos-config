@@ -2085,6 +2085,13 @@ def cmd_repair(dry=False, only=None):
             continue
         if not (p["state"] / "events.json").exists() or not (p["state"] / "google-calendar.json").exists():
             continue                                 # no first fill yet (skyroster-onboard)
+        # a sync of theirs failing: it may have written Google before failing, the state is saved only at
+        # the end - Google can be AHEAD of the state (2026-12-29: two descriptions), and putting back
+        # would undo our own newer writes. Wait for their next good sync.
+        lagging = sorted(f.name for f in p["state"].glob("failing-since*") if f.name != "failing-since-repair")
+        if lagging:
+            print(f"{p['key']}: skipped - a sync is failing ({', '.join(lagging)}), the state may be behind Google")
+            continue
         failing = p["state"] / "failing-since-repair"
         try:
             repair_person(p, dry)
