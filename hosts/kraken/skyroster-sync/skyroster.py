@@ -1094,6 +1094,25 @@ class GoogleCal:
         self.p, self.idfile, self.ids, self.colors = person, person["state"] / "google-calendar.json", {}, {}
         self.recoloured = set()            # events found in another colour than ours (put back)
         self.cal = json.loads(self.idfile.read_text())["id"] if self.idfile.exists() else None
+        # our uid -> the iCalUID it has on Google, where that had to change: an event deleted by
+        # hand keeps its iCalUID on Google for good (Bin, then a tombstone once deleted forever),
+        # so it comes back under a new one (user 2026-12-29: SkyRoster wins). Everything else
+        # here keeps speaking our uid; only the Google side sees the new one.
+        self.aliasfile = person["state"] / "google-uids.json"
+        self.alias = json.loads(self.aliasfile.read_text()) if self.aliasfile.exists() else {}
+
+    def gid(self, uid):
+        """The iCalUID this event of ours has on Google."""
+        return self.alias.get(uid, uid)
+
+    def realias(self, uid):
+        """A new iCalUID for uid (<uid>-r2, -r3, ...), remembered across runs."""
+        m = re.fullmatch(re.escape(uid) + r"-r(\d+)", self.gid(uid))
+        self.alias[uid] = f"{uid}-r{int(m.group(1)) + 1 if m else 2}"
+        tmp = self.aliasfile.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.alias))
+        os.replace(tmp, self.aliasfile)
+        return self.alias[uid]
 
     def req(self, method, path, body=None, ok=()):
         for attempt in range(6):
@@ -1165,11 +1184,13 @@ class GoogleCal:
                 self.cal = None
                 self.ensure_calendar()
                 return out
+            back = {g: u for u, g in self.alias.items()}
             for i in page.get("items", []):
                 if i.get("iCalUID"):
-                    self.ids[i["iCalUID"]] = i["id"]
-                    self.colors[i["iCalUID"]] = i.get("colorId")
-                    out.add(i["iCalUID"].removesuffix(SPLIT))       # either half = the event is there
+                    u = back.get(i["iCalUID"], i["iCalUID"])          # a recreated event: our uid again
+                    self.ids[u] = i["id"]
+                    self.colors[u] = i.get("colorId")
+                    out.add(u.removesuffix(SPLIT))                    # either half = the event is there
             if not page.get("nextPageToken"):
                 return out
             q["pageToken"] = page["nextPageToken"]
@@ -1225,21 +1246,36 @@ class GoogleCal:
             self._delete(u)
 
     def _put(self, uid, e):
-        b = self.body(uid, e)
+        b = {**self.body(uid, e), "iCalUID": self.gid(uid)}
         eid = self.ids.get(uid)
         if eid:
             st, _ = self.req("PUT", self.ev_path(eid), b, ok=(404, 410))
             if st not in (404, 410):
                 time.sleep(0.1)
                 return
-        st, r = self.req("POST", self.ev_path(), b, ok=(409,))
-        if st == 409:                                      # a deleted copy still holds this iCalUID: revive it
-            q = urllib.parse.urlencode({"iCalUID": uid, "showDeleted": "true", "fields": "items(id)"})
+        for _ in range(5):
+            st, r = self.req("POST", self.ev_path(), b, ok=(409,))
+            if st != 409:
+                eid = r["id"]
+                break
+            # 409: a copy on Google holds this iCalUID. A live one our listing didn't see (no source
+            # mark): take it over. Only deleted ones - the Bin, or a tombstone once deleted forever:
+            # a PUT on those answers 200 without bringing the event back (2026-12-27: rewritten every
+            # hour, never shown) or 403 (2026-12-28: the person's whole sync failed every run) ->
+            # recreate it under a new iCalUID.
+            q = urllib.parse.urlencode({"iCalUID": b["iCalUID"], "showDeleted": "true", "fields": "items(id,status)"})
             _, page = self.req("GET", self.ev_path() + "?" + q)
-            eid = page["items"][0]["id"]
-            self.req("PUT", self.ev_path(eid), b)
+            live = [i["id"] for i in (page or {}).get("items", []) if i.get("status") != "cancelled"]
+            if live:
+                st, _ = self.req("PUT", self.ev_path(live[0]), b, ok=(403,))
+                if st != 403:
+                    eid = live[0]
+                    break
+            old = b["iCalUID"]
+            b["iCalUID"] = self.realias(uid)
+            print(f"{self.p['key']}: {old} was deleted on Google (it keeps that iCalUID) - recreating it as {b['iCalUID']}")
         else:
-            eid = r["id"]
+            raise RuntimeError(f"Google: could not create {uid} (last iCalUID {b['iCalUID']})")
         self.ids[uid], self.colors[uid] = eid, b.get("colorId")
         time.sleep(0.1)                                    # gentle on the first full backfill
 
