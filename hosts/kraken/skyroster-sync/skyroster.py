@@ -17,9 +17,9 @@
                        each event with its colour and description
   skyroster.py people  the team (name, short name, id) to pick colleagues for the config
   skyroster.py google-login  once: Google sign-in (the calendars this app creates for colleagues)
-  skyroster.py gmail-login   once: Google sign-in to send the colleagues' daily email (send only)
-  skyroster.py digest [--dry-run] [--person KEY]
-                       the colleagues' daily email: what changed since the last one (net)
+  skyroster.py digest [--dry-run] [--person KEY] [--whatsapp]
+                       WhatsApp: what changed since the last message (net); --whatsapp = the
+                       after-sync one (whatsapp.json), else the daily summary (digest.json, timer off)
   skyroster.py repair [--dry-run] [--person KEY]
                        every 15 min: our events on the colleagues' Google calendars put back
                        from the state if edited or deleted by hand (no SkyRoster requests)
@@ -1520,7 +1520,7 @@ def all_people(include_disabled=False):
     for k, c in (CFG.get("people") or {}).items():
         if include_disabled or c.get("enabled", True):
             out.append(dict(key=k, name=c.get("name", k), emp=c["employee"], own=False, notify=False,
-                            sink=c.get("sink", "google"), calendar=c.get("calendar"), email=c.get("email"), digest=c.get("digest", False),
+                            sink=c.get("sink", "google"), calendar=c.get("calendar"), email=c.get("email"),
                             onboard_priority=c.get("onboard_priority", 100), state=STATE_DIR / "people" / k,
                             projection=c.get("projection"),    # their own team's rotation, if given
                             projection_off_only=c.get("projection_off_only", False),
@@ -1672,35 +1672,18 @@ def cmd_sync(full=False, dry=False, person=None, history=False):
         print("past:", msg)
 
 
-# ---------------------------------------------------------------- colleagues' daily email
+# ---------------------------------------------------------------- WhatsApp: what changed
 
-# Once a day (20:00, skyroster-digest) each colleague with an "email" in the private config gets
-# what changed in their roster since the previous email - net: a shift changed and changed back
-# in between is not there (user 2026-12-24). Read from the state the syncs keep (no SkyRoster or
-# calendar calls), against a snapshot taken at the previous email (people/KEY/digest.json).
-# Sent only to people with "digest": true (and an "email") in the private config.
-# Sent from the Google account that shares the calendars, Gmail API with send-only scope
-# (`skyroster gmail-login`, its own token). No address or no sign-in yet: the email goes to the
-# journal instead. In Portuguese, like the roster notifications.
+# To whoever has "whatsapp": "<number>" in the private config (me included): what changed in
+# their roster since the previous message - net: a shift changed and changed back in between is
+# not there (user 2026-12-24). Read from the state the syncs keep (no SkyRoster or calendar
+# calls), against a snapshot taken at the previous message. Since 2026-12-29 (user) right after
+# every hourly/nightly sync, only when something changed (people/KEY/whatsapp.json); the daily
+# 20:10 summary (digest.json) stays as code with its timer off. Sent through GOWA (gowa.nix). In
+# Portuguese, like the roster notifications. The email version went 2026-12-29 (user: WhatsApp
+# works better).
 
-GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.send"
-GMAIL_TOKEN = STATE_DIR / "gmail-token.json"
-DIGEST_STALE_H = 6                 # a colleague whose sync has not run for this long: no email (it alerts itself)
-
-
-def send_mail(to, subject, text):
-    from email.message import EmailMessage
-    m = EmailMessage()
-    m["To"], m["Subject"] = to, subject
-    m.set_content(text)
-    tok = google_access(GMAIL_TOKEN, "gmail-login")
-    r = urllib.request.Request("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", method="POST",
-                               data=json.dumps({"raw": base64.urlsafe_b64encode(m.as_bytes()).decode()}).encode(),
-                               headers={"Authorization": "Bearer " + tok, "Content-Type": "application/json", "User-Agent": UA})
-    try:
-        urllib.request.urlopen(r, timeout=60).close()
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"Gmail send: HTTP {e.code} {e.read()[:200]!r}")
+DIGEST_STALE_H = 6                 # a sync that has not run for this long: no daily summary (it alerts itself)
 
 
 def _reaches(e, today8):
@@ -1803,7 +1786,7 @@ def day_change(a, b):
 
 
 def change_text(c):
-    """The email's form: "[+] Mo (pendente)", "DC → T14 ⇄"."""
+    """A change as text: "[+] Mo (pendente)", "DC → T14 ⇄"."""
     kind, x, y = c
     return f"[{kind}] {y}" if kind in "+-" else f"{x} → {y}"
 
@@ -1834,7 +1817,7 @@ def digest_changes(base, events, today8, proj_days):
 
 
 def digest_lines(base, events, today8, proj_days):
-    """The email's (published month names, change lines, published lines)."""
+    """(published month names, change lines, published lines, the changes for whatsapp_text)."""
     ch = digest_changes(base, events, today8, proj_days)
     lines = [f"{pt_day(d)}: {change_text(c)}" for d, c in ch["days"]]
     pub = []
@@ -1885,65 +1868,53 @@ def whatsapp_text(ch, today8):
     return "```\n" + "\n\n".join("\n".join(b) for _, _, b in sorted(blocks, key=lambda x: x[:2])) + "\n```"
 
 
-def cmd_digest(dry=False, only=None):
+def cmd_digest(dry=False, only=None, after_sync=False):
+    """WhatsApp to everyone with a number: what changed since their last message. after_sync
+    (user 2026-12-29): right after each hourly/nightly sync, its own snapshot (whatsapp.json);
+    a send that fails never fails the sync - the snapshot stays, the next run sends it all. The
+    caller (the sync) holds the lock then: taking it again here would wait on ourselves.
+    Otherwise the daily summary (digest.json; its 20:10 timer is off - kept for later)."""
     import fcntl
     now = time.time()
     today8 = time.strftime("%Y%m%d", time.localtime(now))
-    # colleagues (email), and anyone - me included - with a WhatsApp number
-    people = [p for p in all_people() if (not p["own"] or p.get("whatsapp")) and only in (None, p["key"])]
-    lock = open(STATE_DIR / "lock", "w")
-    fcntl.flock(lock, fcntl.LOCK_EX)             # never read halfway through a sync
+    people = [p for p in all_people() if p.get("whatsapp") and only in (None, p["key"])]
+    if not after_sync:
+        lock = open(STATE_DIR / "lock", "w")
+        fcntl.flock(lock, fcntl.LOCK_EX)         # never read halfway through a sync
     failures = []
     for p in people:
-        sf, bf = p["state"] / "events.json", p["state"] / "digest.json"
+        sf, bf = p["state"] / "events.json", p["state"] / ("whatsapp.json" if after_sync else "digest.json")
         if not sf.exists():
             continue
         st = json.loads(sf.read_text())
-        if now - st.get("updated", 0) > DIGEST_STALE_H * 3600:
-            print(f"{p['key']}: roster state is {(now - st.get('updated', 0)) / 3600:.0f} h old - no email today")
+        if not after_sync and now - st.get("updated", 0) > DIGEST_STALE_H * 3600:
+            print(f"{p['key']}: roster state is {(now - st.get('updated', 0)) / 3600:.0f} h old - no summary today")
             continue
         snap = {**digest_snapshot(st["events"], today8), "taken": int(now)}
+        if after_sync and not bf.exists() and (p["state"] / "digest.json").exists():
+            bf.write_text((p["state"] / "digest.json").read_text())   # from the last daily summary on: nothing lost
         if not bf.exists():
             if not dry:
                 bf.write_text(json.dumps(snap))
-            print(f"{p['key']}: first snapshot - emails from the next run on")
+            print(f"{p['key']}: first snapshot - messages from the next change on")
             continue
         base = json.loads(bf.read_text())
-        names, lines, pub, ch = digest_lines(base, st["events"], today8, (p.get("projection") or {}).get("days") or {})
+        _, lines, pub, ch = digest_lines(base, st["events"], today8, (p.get("projection") or {}).get("days") or {})
         if lines or pub:
             wa = whatsapp_text(ch, today8)
-            if dry or not p.get("whatsapp"):
-                print(f"--- {p['key']}: {'would send' if p.get('whatsapp') else 'whatsapp off'}:\n{wa}\n")
+            if dry:
+                print(f"--- {p['key']}: would send:\n{wa}\n")
             else:
                 try:
                     send_whatsapp(p["whatsapp"], wa)
                     print(f"{p['key']}: whatsapp sent ({len(wa.splitlines())} lines)")
                 except Exception as e:
-                    failures.append(f"{p['key']}: whatsapp {e!r}")
-                    continue                     # snapshot kept: the next one still has it all
-            t = time.localtime(base.get("taken", now))
-            subject = " · ".join(([f"Escala publicada ({', '.join(names)})"] if pub else [])
-                                 + ([f"Escala alterada ({len(lines)})"] if lines else []))
-            first = p["name"].split()[0]
-            cal = p.get("calendar") or ("SkyRostarr" if p["own"] else f"SkyRostarr-{p['key']}")
-            text = "\n".join([f"Olá {first},", "",
-                              *([f"Alterações na escala desde {pt_day(time.strftime('%Y%m%d', t))} às {time.strftime('%H:%M', t)}:", "", *lines, ""] if lines else []),
-                              *([*pub, ""] if pub else []),
-                              f"Mensagem automática, uma vez por dia, só com o que mudou desde a anterior. O calendário {cal} já está atualizado."])
-            # the address alone (also the calendar's "share with") doesn't switch the email on: "digest": true
-            to = p.get("email") if p.get("digest") else None
-            if dry or not to:
-                print(f"--- {p['key']}: {'would email' if to else 'daily email off'}: {subject}\n{text}\n")
-            else:
-                try:
-                    send_mail(to, subject, text)
-                    print(f"{p['key']}: emailed: {subject}")
-                except LoginNeeded:
-                    raise
-                except Exception as e:
-                    failures.append(f"{p['key']}: {e!r}")
-                    continue                     # snapshot kept: the next email still has it all
-        else:
+                    if after_sync:
+                        print(f"{p['key']}: whatsapp not sent ({e!r}) - next run tries again")
+                    else:
+                        failures.append(f"{p['key']}: whatsapp {e!r}")
+                    continue                     # snapshot kept: the next message still has it all
+        elif not after_sync:
             print(f"{p['key']}: no changes")
         if not dry:
             tmp = bf.with_suffix(".tmp")
@@ -2197,6 +2168,13 @@ if __name__ == "__main__":
                     failures.append(f"{p['key']}: failing for {hours:.1f} h: {err!r}")
                 else:
                     print(f"{p['key']}: sync failed ({err!r}); retrying next run - failing for {hours:.1f} h, alert after {GRACE_H:g} h")
+        if not (onboard or history):           # WhatsApp to whoever's schedule changed (lock still held)
+            try:
+                cmd_digest(dry=dry, only=only, after_sync=True)
+            except LoginNeeded:
+                raise
+            except Exception as e:
+                print(f"note: whatsapp step skipped ({e!r})")
         if full and not (onboard or history or only or dry):   # once a day, after everyone's sync
             for check in (check_new_colleagues, check_returning_colleagues):
                 try:
@@ -2207,12 +2185,11 @@ if __name__ == "__main__":
             raise SystemExit("sync failing - " + "; ".join(failures))
     elif cmd == "google-login":   # once: Google sign-in for the colleagues' calendars
         cmd_google_login()
-    elif cmd == "gmail-login":    # once: Google sign-in to send the colleagues' daily email (send only)
-        cmd_google_login(GMAIL_SCOPE, GMAIL_TOKEN)
     elif cmd == "repair":         # every 15 min: hand edits on the colleagues' Google calendars put back
         cmd_repair(dry="--dry-run" in sys.argv, only=sys.argv[sys.argv.index("--person") + 1] if "--person" in sys.argv else None)
-    elif cmd == "digest":         # the colleagues' daily email
-        cmd_digest(dry="--dry-run" in sys.argv, only=sys.argv[sys.argv.index("--person") + 1] if "--person" in sys.argv else None)
+    elif cmd == "digest":         # the daily summary (timer off since 2026-12-29); --whatsapp: the after-sync step by hand
+        cmd_digest(dry="--dry-run" in sys.argv, only=sys.argv[sys.argv.index("--person") + 1] if "--person" in sys.argv else None,
+                   after_sync="--whatsapp" in sys.argv)
     elif cmd == "people":     # the team list, to pick colleagues for the config (name, short name, id)
         for e in sorted(api("GET", PATHS["employees"]).get("result", []), key=lambda e: (e.get("personalData") or {}).get("displayName") or ""):
             pd = e.get("personalData") or {}

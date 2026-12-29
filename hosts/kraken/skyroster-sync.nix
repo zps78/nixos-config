@@ -18,12 +18,12 @@
 #   sudo skyroster sync --person KEY --dry-run   preview one person (colour + description)
 #   sudo skyroster google-login once: Google sign-in for the colleagues' calendars (scope:
 #                               only calendars this app creates; token in the state dir)
-#   sudo skyroster gmail-login  once: Google sign-in for the colleagues' daily email (scope:
-#                               send only; its own token). Address: "email" per person, private config
 #   sudo skyroster sync --onboard 2   first fill of the next two newly enabled colleagues (every 2 h at :20)
-#   sudo skyroster digest --dry-run   the daily email as it would go out now (20:10, skyroster-digest)
-#                               + WhatsApp to whoever has "whatsapp": "<number>" in the private config
-#                               (me too: "me": {"whatsapp": ...}); sent through gowa.nix
+#   WhatsApp (user 2026-12-29): right after every hourly/nightly sync, to whoever has "whatsapp":
+#                               "<number>" in the private config (me too: "me": {"whatsapp": ...}),
+#                               only when their roster changed since the last message; via gowa.nix
+#   sudo skyroster digest --whatsapp --dry-run   that message as it would go out now
+#   sudo skyroster digest --dry-run   the daily summary (skyroster-digest, timer off - kept for later)
 #   sudo systemctl start skyroster-sync-full   the nightly full run, now
 #   sudo skyroster sync --history [--dry-run]   from 2026-01-01 up to the nightly window (1st + 15th)
 #   sudo systemctl start skyroster-sync ; journalctl -u skyroster-sync
@@ -60,8 +60,9 @@ let
     skyroster-sync      = { what = "daytime, everyone";             cmd = "sync";        when = "*-*-* 03,06,08..20,22:00:00"; timeout = "20min"; grace = "3"; };
     skyroster-sync-full = { what = "midnight, 3 months back..+1 y"; cmd = "sync --full"; when = "*-*-* 00:00:00";             timeout = "45min"; grace = "3"; };
     # 45 min nightly: a new colleague's first fill on Google (~500 events) took 19 min (2026-12-24)
-    # the colleagues' daily email (user 2026-12-24: 20:00) - net changes since the previous one, read
-    # from the state; 20:10 so the 20:00 sync has run (the lock makes it wait if it still runs)
+    # the daily WhatsApp summary (user 2026-12-24: 20:00) - net changes since the previous one, read
+    # from the state; 20:10 so the 20:00 sync has run. Timer off since 2026-12-29 (user: a message
+    # after each sync instead, see above); the service stays, to start by hand
     # newly enabled colleagues: their first fill, TWO every 2 hours (user 2026-12-24: one every 6 h,
     # gentle on Google and SkyRoster; 2026-12-26: two every 2 h;
     # config "onboard_priority" = who goes first). ~5 min each (one took 19), lock held, so
@@ -72,7 +73,7 @@ let
     # The first fill after a back-fill can be thousands of Google events - lock per person, 3 h;
     # fortnightly, so a failure alerts at once (grace 0) instead of waiting two weeks
     skyroster-history   = { what = "history before the nightly window"; cmd = "sync --history"; when = "*-*-01,15 01:30:00"; timeout = "3h"; grace = "0"; };
-    skyroster-digest    = { what = "colleagues' daily email";       cmd = "digest";      when = "*-*-* 20:10:00";             timeout = "20min"; grace = "0"; };
+    skyroster-digest    = { what = "daily WhatsApp summary";       cmd = "digest";      when = "*-*-* 20:10:00";             timeout = "20min"; grace = "0"; timer = false; };
     # every 15 min (user 2026-12-29): our events on the colleagues' Google calendars put back as the
     # state has them, when edited or deleted by hand - from the state only (no SkyRoster requests),
     # only what changed since the last round (Google sync token); skips a round while a sync runs
@@ -140,7 +141,7 @@ in
   systemd.timers = lib.mapAttrs (name: v: {
     wantedBy = [ "timers.target" ];
     timerConfig = { OnCalendar = v.when; RandomizedDelaySec = "5min"; Persistent = true; };
-  }) runs;
+  }) (lib.filterAttrs (_: v: v.timer or true) runs);   # timer = false: the service only, by hand
 
   myServices.alerts.failureUnits = lib.mkIf config.myServices.alerts.enable (lib.attrNames runs);
 }
