@@ -45,6 +45,7 @@
 
     # office and productivity
     office.enable                                = true;             # Office suite that combines text, spreadsheet and presentation editors
+    nextcloud-client.enable                      = true;             # sync with kraken's cloud.jpc.onl (every host sc is on; account set up in the client)
     xournalpp.enable                             = true;             # Xournal++ is a handwriting Notetaking software with PDF annotation support
   # pdfarranger                                  > on by default (modules/apps-user/pdfarranger.nix)
     proton-pass.enable                           = true;             # Desktop application for Proton Pass
