@@ -466,7 +466,7 @@ def check_new_colleagues():
             abbr = team[i].get("abbreviation")
             ntfy("Novo colega no SkyRoster",
                  f"{name}{f' ({abbr})' if abbr else ''} entrou na equipa e não está na configuração - "
-                 "ainda sem calendário. Para o sincronizar, adicionar à lista de pessoas.", "low")
+                 "ainda sem calendário. Para o sincronizar, adicionar à lista de pessoas.", "low", at=morning())
             print(f"new colleague in SkyRoster, not in the config: {name} ({abbr}) {i}")
     if new or first:
         tmp = seen_file.with_suffix(".tmp")
@@ -505,7 +505,7 @@ def check_returning_colleagues():
             name = c.get("name", k)
             ntfy("Colega de volta à escala",
                  f"{name} voltou a ter turnos no SkyRoster (primeiro: {pt_day(first)}) e está desativado "
-                 "na configuração - sem calendário. Ativar para voltar a sincronizar.", "low")
+                 "na configuração - sem calendário. Ativar para voltar a sincronizar.", "low", at=morning())
             print(f"{name} ({k}) has shifts again from {first}, still switched off in the config")
     if now_told != told:
         tmp = f.with_suffix(".tmp")
@@ -1295,7 +1295,17 @@ class GoogleCal:
 
 # ---------------------------------------------------------------- sync + change alerts
 
-def ntfy(title, body, priority="default"):
+def morning():
+    """Unix time of the next 08:00 local if it is earlier than that now, else None (= now). For
+    notices found by the midnight run (user 2026-12-29: not at night)."""
+    t = time.localtime()
+    if t.tm_hour >= 8:
+        return None
+    return int(time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 8, 0, 0, 0, 0, -1)))
+
+
+def ntfy(title, body, priority="default", at=None):
+    """at: unix time - ntfy.sh holds the message and delivers it then (its "At" header)."""
     server = os.environ.get("NTFY_SERVER", "")
     tf = os.environ.get("NTFY_TOPIC_FILE") or os.path.join(os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent"), "ntfy-topic")
     if not server or not os.path.exists(tf):
@@ -1303,7 +1313,8 @@ def ntfy(title, body, priority="default"):
         return
     topic = Path(tf).read_text().strip()
     r = urllib.request.Request(f"{server}/{topic}", data=body.encode(),
-                               headers={"Title": title, "Tags": "calendar", "Priority": priority, "User-Agent": UA})
+                               headers={"Title": title, "Tags": "calendar", "Priority": priority, "User-Agent": UA,
+                                        **({"At": str(at)} if at else {})})
     try:
         urllib.request.urlopen(r, timeout=20).close()
     except Exception as e:
