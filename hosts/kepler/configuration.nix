@@ -51,6 +51,7 @@
   myNetwork = {
     tailscale.enable                             = true;
     wifi.enable                                  = true;
+    wifi.unloadOnSleep                           = "ath11k_pci";               # WCN6855: fails to resume, then hangs until a power-off - driver out for sleep (modules/networking/wifi.nix)
   };
 
   myServices = {
