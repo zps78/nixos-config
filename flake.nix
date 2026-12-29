@@ -189,6 +189,11 @@
                       then prev.onlyoffice-documentserver.override {
                         callPackage = fn: args:
                           final.callPackage fn (args // { nodejs-slim = final.nodejs-slim_24; });
+                        # its servers (DocService, FileConverter) RUN on that node too: on 26 the
+                        # DocService dies at start - buffer-equal-constant-time (via jws/jwa)
+                        # reads SlowBuffer.prototype, gone since Node 25 (2026-12-28). Only
+                        # package.nix's own npm builds; x2t keeps its callPackage above.
+                        buildNpmPackage = final.buildNpmPackage.override { nodejs = final.nodejs_24; };
                       }
                       else prev.onlyoffice-documentserver;
                   })
