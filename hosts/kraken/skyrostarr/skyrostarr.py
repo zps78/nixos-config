@@ -937,14 +937,20 @@ NIGHT_VIEWS = ("whole", "split", "after-midnight")
 
 
 def calendar_description(p, synced_at):
-    """The calendar's own description (user 2026-12-29):
+    """The calendar's own description (user 2026-12-29), only what is switched on (settings page):
          SkyRoster @ 2026.12.29 - 22:09      the last successful read from SkyRoster
-         gCalendar: <address>                each e-mail switched to "share" (settings page)
-         Whatsapp: <number>                  each mobile switched to get the WhatsApp messages
-    Written after every run that read SkyRoster (one request per calendar)."""
+         gCalendar                           each e-mail switched to "share"
+           someone@example.org
+         Whatsapp                            each mobile switched to get the WhatsApp messages
+           900000000                         Portuguese numbers without the 351, others +<code>
+    A heading without anything switched on is left out. Indented with no-break spaces (a web view
+    would swallow plain leading spaces). Written after every run that read SkyRoster."""
+    ind = "\u00a0\u00a0"
     lines = [time.strftime("SkyRoster @ %Y.%m.%d - %H:%M", time.localtime(synced_at))]
-    lines += [f"gCalendar: {a}" for a in p.get("share_emails") or []]
-    lines += [f"Whatsapp: {n}" for n in p.get("whatsapp") or []]
+    if p.get("share_emails"):
+        lines += ["gCalendar"] + [ind + a for a in p["share_emails"]]
+    if p.get("whatsapp"):
+        lines += ["Whatsapp"] + [ind + (n[3:] if n.startswith("351") and len(n) == 12 else "+" + n) for n in p["whatsapp"]]
     return "\n".join(lines)
 
 
