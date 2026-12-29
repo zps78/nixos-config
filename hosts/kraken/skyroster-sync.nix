@@ -23,13 +23,20 @@
 #                               "<number>" in the private config (me too: "me": {"whatsapp": ...}),
 #                               only when their roster changed since the last message; via gowa.nix
 #   sudo skyroster digest --whatsapp --dry-run   that message as it would go out now
+#   sudo skyroster settings     where people + settings come from; `settings export` = JSON (agenix backup)
 #   sudo skyroster digest --dry-run   the daily summary (skyroster-digest, timer off - kept for later)
 #   sudo systemctl start skyroster-sync-full   the nightly full run, now
 #   sudo skyroster sync --history [--dry-run]   from 2026-01-01 up to the nightly window (1st + 15th)
 #   sudo systemctl start skyroster-sync ; journalctl -u skyroster-sync
 #
-# The system-specific details (login server, client, API, shift types) are in
+# The system-specific details (login server, client, API, shift types, projection days) are in
 # a private config, secrets/skyroster-config.age - not in this public repo.
+# Who is synced and how (on/off, calendar, e-mail, WhatsApp, night view, onboarding order,
+# global night view / trade mark / hidden types / colours) lives in a settings database,
+# /var/lib/skyroster-sync/settings/settings.db, edited in the web page skyroster-web
+# (127.0.0.1:8099, through the tunnel behind Cloudflare Access; 2026-12-29). The first sync
+# after it existed copied "me" + "people" from the private config once; since then the
+# database wins (the config's copy is only a fallback). Saved changes apply from the next run.
 # Night shifts per person: "night_view" in "me" / a "people" entry (or top-level for everyone) =
 # "whole" (22:00-08:00 as SkyRoster has it), "split" (at midnight, the default) or
 # "after-midnight" (only 00:00-08:00); display only.
@@ -45,7 +52,10 @@
 { config, lib, pkgs, ... }:
 
 let
-  script = ./skyroster-sync/skyroster.py;
+  # the folder, not the file: skyroster.py imports settings.py next to it (web.py too)
+  src = ./skyroster-sync;
+  script = "${src}/skyroster.py";
+  webPort = 8099;
   env = "SKYROSTER_STATE=/var/lib/skyroster-sync SKYROSTER_CONFIG=${config.age.secrets.skyroster-config.path}"
     + " SKYROSTER_CALENDAR=roster NEXTCLOUD_URL=https://${config.myServices.nextcloud.hostName} NEXTCLOUD_USER=zp"
     + " NEXTCLOUD_PASSWORD_FILE=${config.age.secrets.skyroster-nextcloud.path}"   # for backfill/types by hand
@@ -82,12 +92,54 @@ let
   login = pkgs.writeShellScriptBin "skyroster-login" ''
     exec env ${env} ${pkgs.python3}/bin/python3 -I ${script} login
   '';
+  webService = {
+    description = "SkyRoster sync settings page";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "systemd-tmpfiles-setup.service" ];
+    environment = { SKYROSTER_STATE = "/var/lib/skyroster-sync"; SKYROSTER_WEB_PORT = toString webPort; };
+    serviceConfig = {
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${src}/web.py";
+      Restart = "on-failure";
+      RestartSec = 5;
+      ReadOnlyPaths = [ "/var/lib/skyroster-sync" ];
+      ReadWritePaths = [ "/var/lib/skyroster-sync/settings" ];
+      InaccessiblePaths = map (f: "-/var/lib/skyroster-sync/${f}") [ "session.json" "google-token.json" "gmail-token.json" ];
+      IPAddressAllow = [ "localhost" ];
+      IPAddressDeny = [ "any" ];
+      NoNewPrivileges = true;
+      PrivateTmp = true;
+      PrivateDevices = true;
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      ProtectKernelTunables = true;
+      ProtectKernelModules = true;
+      ProtectKernelLogs = true;
+      ProtectControlGroups = true;
+      ProtectClock = true;
+      ProtectHostname = true;
+      RestrictAddressFamilies = [ "AF_INET" "AF_INET6" ];
+      RestrictNamespaces = true;
+      RestrictRealtime = true;
+      RestrictSUIDSGID = true;
+      LockPersonality = true;
+      MemoryDenyWriteExecute = true;
+      SystemCallArchitectures = "native";
+      CapabilityBoundingSet = "";
+    };
+  };
 in
 {
   age.secrets.skyroster-nextcloud.file = ../../secrets/skyroster-nextcloud.age;   # root 0400
   age.secrets.skyroster-config.file = ../../secrets/skyroster-config.age;         # root 0400
 
   environment.systemPackages = [ cli login ];
+
+  # the settings page (web.py): stdlib server on loopback, reached via the Cloudflare tunnel
+  # (dashboard route -> http://127.0.0.1:8099, Access app in front). Root like the sync (the
+  # state dir is root 0700), but it may write only the settings folder, can't see the tokens,
+  # and talks to nothing but loopback - no SkyRoster or Google requests from here.
+  # The service itself: webService above, merged into systemd.services below.
+  systemd.tmpfiles.rules = [ "d /var/lib/skyroster-sync/settings 0700 root root -" ];
 
   # daytime runs (everyone): today-7 .. +60 days, WhatsApp (me, AS) on changes from today on
   # midnight (--full): 1st of the month 3 months back .. +365 days (rolling) - corrected past days, leave far ahead
@@ -136,12 +188,12 @@ in
       LockPersonality = true;
       CapabilityBoundingSet = "";
     };
-  }) runs;
+  }) runs // { skyroster-web = webService; };
 
   systemd.timers = lib.mapAttrs (name: v: {
     wantedBy = [ "timers.target" ];
     timerConfig = { OnCalendar = v.when; RandomizedDelaySec = "5min"; Persistent = true; };
   }) (lib.filterAttrs (_: v: v.timer or true) runs);   # timer = false: the service only, by hand
 
-  myServices.alerts.failureUnits = lib.mkIf config.myServices.alerts.enable (lib.attrNames runs);
+  myServices.alerts.failureUnits = lib.mkIf config.myServices.alerts.enable (lib.attrNames runs ++ [ "skyroster-web" ]);
 }

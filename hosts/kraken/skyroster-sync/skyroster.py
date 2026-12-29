@@ -24,6 +24,8 @@
                        every 15 min: our events on the colleagues' Google calendars put back
                        from the state if edited or deleted by hand (no SkyRoster requests)
   skyroster.py types FROM [TO]  shift + leave/duty types seen, with counts
+  skyroster.py settings [export]   where people + settings come from (the web page's database,
+                       settings.py); export = them as config JSON (a backup for agenix)
 
 The session (OIDC refresh token of the roster web client) lives in
 $SKYROSTER_STATE/session.json, mode 0600. Nothing here prints a token.
@@ -54,6 +56,14 @@ UA = "skyroster-sync/1.0 (personal roster to calendar)"
 
 STATE_DIR = Path(os.environ.get("SKYROSTER_STATE", "/var/lib/skyroster-sync"))
 SESSION = STATE_DIR / "session.json"
+
+# Who is synced and how (people, e-mail, WhatsApp, night view, ...) comes from the settings
+# database the web page edits (settings.py, $SKYROSTER_STATE/settings/settings.db), seeded
+# from the private config on first use; read once, at the start of each run.
+# (python -I leaves the script's own folder off sys.path: put it back for settings.py.)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import settings as SETTINGS
+SETTINGS_FROM = SETTINGS.apply(CFG, STATE_DIR)
 
 
 def jwt_claims(tok):
@@ -2222,6 +2232,12 @@ if __name__ == "__main__":
     elif cmd == "digest":         # the daily summary (timer off since 2026-12-29); --whatsapp: the after-sync step by hand
         cmd_digest(dry="--dry-run" in sys.argv, only=sys.argv[sys.argv.index("--person") + 1] if "--person" in sys.argv else None,
                    after_sync="--whatsapp" in sys.argv)
+    elif cmd == "settings":   # skyroster settings [export]: where people come from; export = JSON for agenix
+        if sys.argv[2:3] == ["export"]:
+            print(json.dumps(SETTINGS.export(STATE_DIR), indent=1, ensure_ascii=False))
+        else:
+            print(f"people + settings from the {SETTINGS_FROM} ({SETTINGS.db_path(STATE_DIR)}); "
+                  f"{len(all_people())} synced, {len(all_people(True))} in total - edit them in the web page")
     elif cmd == "people":     # the team list, to pick colleagues for the config (name, short name, id)
         for e in sorted(api("GET", PATHS["employees"]).get("result", []), key=lambda e: (e.get("personalData") or {}).get("displayName") or ""):
             pd = e.get("personalData") or {}
