@@ -6,8 +6,8 @@
   skyroster.py status  show how long the stored session lasts (no secrets)
   skyroster.py sync [--full] [--dry-run]
                        mirror the roster into the Nextcloud calendar: hourly window
-                       (today-7..+60, ntfy on changes) or --full (from 3 months back to +1 year
-                       to +120: silent alert for future changes, quiet summary for past)
+                       (today-7..+60; my changes go out by WhatsApp) or --full (from 3 months back to +1 year
+                       to +120; past changes only in the journal)
   skyroster.py sync --history   from SKYROSTER_HISTORY_FROM (2026-01-01) up to where --full
                        starts: months SkyRoster back-fills late; empty months are fine
   skyroster.py sync --onboard N   the first fill of up to N newly enabled colleagues (the
@@ -1651,25 +1651,21 @@ def cmd_sync(full=False, dry=False, person=None, history=False):
         sync_projection(dav, present, keep, state, shown, None if p["sink"] == "nextcloud" else GFMT)
     if getattr(dav, "recoloured", None):
         print(f"{len(dav.recoloured)} Google events had another colour - put back")
+    # my roster's changes: to the journal only - they reach me by WhatsApp after the sync (user
+    # 2026-12-29: ntfy is for kraken's system warnings; this used to send "Escala alterada",
+    # "Escala publicada" and "Escala passada atualizada" there)
     if old is None or not p["notify"]:
         return
     if fresh:
         names, lines = published_summary({d: new[u]["summary"] for d, u in fresh.items()}, proj_days, announced)
-        ntfy(f"Escala publicada ({', '.join(names)})", "\n".join(lines), "low" if full else "default")
-        print("\n".join(lines))
+        print(f"published ({', '.join(names)}):", *lines, sep="\n")
     if future:
-        if full:
-            ntfy(f"Escala alterada ({len(future)}, detetado esta noite)", "\n".join(future), "low")
-        else:
-            ntfy(f"Escala alterada ({len(future)})", "\n".join(future))
-        print("\n".join(future))
+        print(f"changed ({len(future)}):", *future, sep="\n")
     if (full or history) and (past["added"] or past["changed"] or past["removed"]):
         pt = {"added": "adicionados", "changed": "alterados", "removed": "removidos"}
         parts = [f"{pt[k]}: {past[k]}" for k in ("added", "changed", "removed") if past[k]]
         ms = [PT_MON[int(m[4:]) - 1] + (f" {m[:4]}" if m[:4] != today8[:4] else "") for m in sorted(past["months"])]
-        msg = f"{', '.join(parts)} ({', '.join(ms)})"
-        ntfy("Escala passada atualizada", msg, "min")
-        print("past:", msg)
+        print("past:", f"{', '.join(parts)} ({', '.join(ms)})")
 
 
 # ---------------------------------------------------------------- WhatsApp: what changed

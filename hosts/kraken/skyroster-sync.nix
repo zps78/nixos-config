@@ -6,8 +6,8 @@
 # fetch my roster (shifts, days off, approved/pending leave and duties) and
 # mirror it into the calendar - one event per
 # roster day / request with a stable UID, so changes update in place and
-# removals are deleted. A change from today on -> ntfy
-# ("Fri 25 Dec: M08 -> T14").
+# removals are deleted. Changes from today on -> WhatsApp after the sync
+# (user 2026-12-29; ntfy only for failures, kraken's system warnings).
 #
 #   sudo skyroster-login        (re)connect: prints a link, sign in as usual,
 #                               paste back the address you land on
@@ -89,9 +89,9 @@ in
 
   environment.systemPackages = [ cli login ];
 
-  # daytime runs (everyone): today-7 .. +60 days, alerts (mine only) on changes from today on
+  # daytime runs (everyone): today-7 .. +60 days, WhatsApp (me, AS) on changes from today on
   # midnight (--full): 1st of the month 3 months back .. +365 days (rolling) - corrected past days, leave far ahead
-  # as one quiet summary ("Past roster updated"), far-future changes as a silent alert.
+  # (past changes only in the journal).
   # Each run only touches its own window; a lock keeps them from overlapping.
   systemd.services = lib.mapAttrs (name: v: {
     description = "Work roster -> calendar sync (${v.what})";
