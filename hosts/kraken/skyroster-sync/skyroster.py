@@ -1476,7 +1476,8 @@ def my_id():
 
 def all_people(include_disabled=False):
     out = [dict(key="me", name="me", emp=(CFG.get("me") or {}).get("employee"), own=True, notify=True, sink="nextcloud", state=STATE_DIR,
-                projection=CFG.get("projection"), night_view=night_view(CFG.get("me")))]
+                projection=CFG.get("projection"), night_view=night_view(CFG.get("me")),
+                whatsapp=(CFG.get("me") or {}).get("whatsapp"))]
     for k, c in (CFG.get("people") or {}).items():
         if include_disabled or c.get("enabled", True):
             out.append(dict(key=k, name=c.get("name", k), emp=c["employee"], own=False, notify=False,
@@ -1484,7 +1485,8 @@ def all_people(include_disabled=False):
                             onboard_priority=c.get("onboard_priority", 100), state=STATE_DIR / "people" / k,
                             projection=c.get("projection"),    # their own team's rotation, if given
                             projection_off_only=c.get("projection_off_only", False),
-                            night_view=night_view(c)))     # how night shifts are drawn (split_parts)
+                            night_view=night_view(c),      # how night shifts are drawn (split_parts)
+                            whatsapp=c.get("whatsapp")))   # number for the daily summary by WhatsApp (gowa)
     return out
 
 
@@ -1667,6 +1669,29 @@ def _reaches(e, today8):
     return max(e["start"][:8], (e.get("end") or "")[:8]) >= today8
 
 
+# WhatsApp: through kraken's GOWA (hosts/kraken/gowa.nix) on loopback - its linked device
+# "skyroster", basic auth from gowa-env.age (APP_BASIC_AUTH=user:pass). A person gets the daily
+# summary by WhatsApp when their config entry has "whatsapp": "<number, country code first,
+# digits only>" (user 2026-12-29: me first).
+GOWA_URL = os.environ.get("GOWA_URL", "http://127.0.0.1:3020")
+
+
+def send_whatsapp(number, text):
+    f = os.environ.get("GOWA_ENV_FILE") or os.path.join(os.environ.get("CREDENTIALS_DIRECTORY", "/nonexistent"), "gowa")
+    auth = next(l.split("=", 1)[1].strip() for l in Path(f).read_text().splitlines() if l.startswith("APP_BASIC_AUTH="))
+    r = urllib.request.Request(f"{GOWA_URL}/send/message", method="POST",
+                               data=json.dumps({"phone": re.sub(r"\D", "", str(number)), "message": text}).encode(),
+                               headers={"Authorization": "Basic " + base64.b64encode(auth.encode()).decode(),
+                                        "Content-Type": "application/json", "X-Device-Id": "skyroster", "User-Agent": UA})
+    try:
+        with urllib.request.urlopen(r, timeout=60) as resp:
+            body = json.loads(resp.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"WhatsApp send: HTTP {e.code} {e.read()[:200]!r}")
+    if body.get("code") != "SUCCESS":
+        raise RuntimeError(f"WhatsApp send: {str(body)[:200]}")
+
+
 def digest_snapshot(events, today8):
     return {"events": {u: {k: e.get(k) for k in ("summary", "start", "end", "allday")}
                        for u, e in events.items() if _reaches(e, today8)},
@@ -1801,7 +1826,8 @@ def cmd_digest(dry=False, only=None):
     import fcntl
     now = time.time()
     today8 = time.strftime("%Y%m%d", time.localtime(now))
-    people = [p for p in all_people() if not p["own"] and only in (None, p["key"])]
+    # colleagues (email), and anyone - me included - with a WhatsApp number
+    people = [p for p in all_people() if (not p["own"] or p.get("whatsapp")) and only in (None, p["key"])]
     lock = open(STATE_DIR / "lock", "w")
     fcntl.flock(lock, fcntl.LOCK_EX)             # never read halfway through a sync
     failures = []
@@ -1822,13 +1848,21 @@ def cmd_digest(dry=False, only=None):
         base = json.loads(bf.read_text())
         names, lines, pub, ch = digest_lines(base, st["events"], today8, (p.get("projection") or {}).get("days") or {})
         if lines or pub:
-            # the WhatsApp text: generated next to the email, not sent yet (only to the journal)
-            print(f"--- {p['key']}: whatsapp (not sent):\n{whatsapp_text(ch, today8)}\n")
+            wa = whatsapp_text(ch, today8)
+            if dry or not p.get("whatsapp"):
+                print(f"--- {p['key']}: {'would send' if p.get('whatsapp') else 'whatsapp off'}:\n{wa}\n")
+            else:
+                try:
+                    send_whatsapp(p["whatsapp"], wa)
+                    print(f"{p['key']}: whatsapp sent ({len(wa.splitlines())} lines)")
+                except Exception as e:
+                    failures.append(f"{p['key']}: whatsapp {e!r}")
+                    continue                     # snapshot kept: the next one still has it all
             t = time.localtime(base.get("taken", now))
             subject = " · ".join(([f"Escala publicada ({', '.join(names)})"] if pub else [])
                                  + ([f"Escala alterada ({len(lines)})"] if lines else []))
             first = p["name"].split()[0]
-            cal = p.get("calendar") or f"SkyRostarr-{p['key']}"
+            cal = p.get("calendar") or ("SkyRostarr" if p["own"] else f"SkyRostarr-{p['key']}")
             text = "\n".join([f"Olá {first},", "",
                               *([f"Alterações na escala desde {pt_day(time.strftime('%Y%m%d', t))} às {time.strftime('%H:%M', t)}:", "", *lines, ""] if lines else []),
                               *([*pub, ""] if pub else []),
@@ -1853,7 +1887,7 @@ def cmd_digest(dry=False, only=None):
             tmp.write_text(json.dumps(snap))
             os.replace(tmp, bf)
     if failures:
-        raise SystemExit("digest email failing - " + "; ".join(failures))
+        raise SystemExit("digest failing - " + "; ".join(failures))
 
 
 if __name__ == "__main__":

@@ -22,6 +22,8 @@
 #                               send only; its own token). Address: "email" per person, private config
 #   sudo skyroster sync --onboard 2   first fill of the next two newly enabled colleagues (every 2 h at :20)
 #   sudo skyroster digest --dry-run   the daily email as it would go out now (20:10, skyroster-digest)
+#                               + WhatsApp to whoever has "whatsapp": "<number>" in the private config
+#                               (me too: "me": {"whatsapp": ...}); sent through gowa.nix
 #   sudo systemctl start skyroster-sync-full   the nightly full run, now
 #   sudo skyroster sync --history [--dry-run]   from 2026-01-01 up to the nightly window (1st + 15th)
 #   sudo systemctl start skyroster-sync ; journalctl -u skyroster-sync
@@ -47,7 +49,8 @@ let
   env = "SKYROSTER_STATE=/var/lib/skyroster-sync SKYROSTER_CONFIG=${config.age.secrets.skyroster-config.path}"
     + " SKYROSTER_CALENDAR=roster NEXTCLOUD_URL=https://${config.myServices.nextcloud.hostName} NEXTCLOUD_USER=zp"
     + " NEXTCLOUD_PASSWORD_FILE=${config.age.secrets.skyroster-nextcloud.path}"   # for backfill/types by hand
-    + " GOOGLE_CLIENT_FILE=${config.age.secrets.vdirsyncer-google-client.path}";   # google-login, --person dry runs
+    + " GOOGLE_CLIENT_FILE=${config.age.secrets.vdirsyncer-google-client.path}"    # google-login, --person dry runs
+    + " GOWA_ENV_FILE=${config.age.secrets.gowa-env.path}";                       # digest by hand: WhatsApp (gowa.nix)
   cli = pkgs.writeShellScriptBin "skyroster" ''
     exec env ${env} ${pkgs.python3}/bin/python3 -I ${script} "$@"
   '';
@@ -111,6 +114,8 @@ in
         "nextcloud:${config.age.secrets.skyroster-nextcloud.path}"
         # colleagues' Google calendars: the family sync's OAuth client (family-calendar-sync.nix)
         "google-client:${config.age.secrets.vdirsyncer-google-client.path}"
+        # the daily summary by WhatsApp: GOWA's basic auth (gowa.nix), to its loopback API
+        "gowa:${config.age.secrets.gowa-env.path}"
       ] ++ lib.optional config.myServices.alerts.enable "ntfy-topic:${config.age.secrets.ntfy-topic.path}";
       TimeoutStartSec = v.timeout;
       NoNewPrivileges = true;
