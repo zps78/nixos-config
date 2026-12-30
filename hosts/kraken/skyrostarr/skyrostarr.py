@@ -356,8 +356,6 @@ class Extras:
         self.codes, self.work, self.ext, self.duty, self.holidays = {}, {}, {}, {}, set()
         self.off_types, self.work_by_date, self.type_names, self.trades = set(), {}, {}, {}
         self.type_colors = {}
-        self.team_ids = set()             # the team directory (colleagues): a cancel by one of them = Recusado (mine)
-        self.work_reqs = {}               # every work request by id, any status: the day history (who asked, who cancelled)
         self.emp, self.team = emp, team
         if not load:
             return
@@ -379,10 +377,7 @@ class Extras:
                 self.off_types.add(t["id"].upper())
             if t.get("backgroundColor"):
                 self.type_colors[t["id"].upper()] = t["backgroundColor"]
-        self.team_ids = {e["id"].upper() for e in self._get("employees", lambda r: r.get("result", [])) if e.get("id")}
         for w in self._get("work", lambda r: r.get("result", [])):
-            if w.get("id"):
-                self.work_reqs[w["id"].upper()] = w
             if (w.get("requestStatus") or w.get("status")) != "APPROVED":
                 continue
             v = (w.get("bwhHours") or 0, w.get("otHours") or 0)
@@ -717,26 +712,22 @@ def type_name(sh):
 
 
 # The day's history at the bottom of its description (user 2026-12-30), from SkyRoster's own
-# changeHistory: one line per real change, newest first, e.g. "16/11 14:47  DS → T16  TS · Escalado". Each
-# history entry holds the shift as it was BEFORE that change (checked on several days); the last
-# one is followed by the current shift. Republishes that change nothing are left out, and so is
-# the first publish (entry with no shift). Labels: a work request created by someone other than
-# the person = Escalado (imposed). Cancelled: SkyRoster says by whom only on my own requests
-# (checked 2026-12-30: empty on all 374 of the colleagues'), so on my calendar by me or a colleague =
-# Recusado, by a manager/admin = Anulado; colleagues, or no canceller recorded = Removido (user).
-# TS/BHT from the request's classification, with hours while it is approved (a revoked one has none). Times = when the roster changed, Lisbon time.
-# Below HIST_MARK, so pay_tag() and the WhatsApp diff never read it.
-HIST_MARK = "—\nHistórico"
-HIST_IND = "\u00a0\u00a0"
-HIST_KIND = {"OT": "TS", "BWH": "BHT"}
+# changeHistory: below a "—" line, one line per real change, newest first, just the time and
+# before → after ("16/11 14:47  DS → T16" - no labels, user: the codes speak for themselves).
+# Each history entry holds the shift as it was BEFORE that change (checked on several days); the
+# last one is followed by the current shift. Republishes that change nothing are left out, and so
+# is the first publish (entry with no shift). Times = when the roster changed, Lisbon time.
+# pay_tag() (the WhatsApp diff) reads only the text above the "—" line.
+HIST_MARK = "—"
+
+
+def above_history(desc):
+    lines = (desc or "").split("\n")
+    return "\n".join(lines[:lines.index(HIST_MARK)] if HIST_MARK in lines else lines)
 
 
 def _hist_sig(sh):
     return sh and ((sh.get("shiftTypeId") or "").upper(), sh.get("startTime"), sh.get("endTime"))
-
-
-def _hist_code(sh):
-    return shift_code(sh) if sh else "—"
 
 
 def _hist_time(s):
@@ -745,58 +736,22 @@ def _hist_time(s):
     return time.strftime("%d/%m %H:%M", time.localtime(t))
 
 
-def _hist_req(sh):
-    rid = (sh or {}).get("replacementRequestId") if (sh or {}).get("replacing") else None
-    return X.work_reqs.get(rid.upper()) if rid else None
-
-
-def _hist_kind(w):
-    kind = HIST_KIND.get((w.get("workHoursClassification") or "").upper(), "")
-    hours = (w.get("bwhHours") or 0, w.get("otHours") or 0) if w.get("requestStatus") == "APPROVED" else (0, 0)
-    return pay(*hours) if any(hours) else kind
-
-
-def _hist_colleague(i):
-    return bool(i) and (i.upper() == (X.emp or "").upper() or i.upper() in X.team_ids)
-
-
-def _hist_cancel(by):
-    if not by or (X.emp or "").upper() != ((CFG.get("me") or {}).get("employee") or "").upper():
-        return "Removido"
-    return "Recusado" if _hist_colleague(by) else "Anulado"
-
-
 def day_history(d):
-    """["16/11 14:47  DS → T16  TS · Escalado", ...] for one roster day, newest first (user 2026-12-30)."""
+    """(["29/12 15:31  DS → M08", ...] newest first, whether a trade is among them) for one roster day."""
     hs = sorted(d.get("changeHistory") or [], key=lambda h: (h.get("changedAt") or "", h.get("version") or 0))
     states = [h.get("shift") for h in hs] + [d.get("shift")]
-    lines = []
+    lines, swap = [], False
     for i, h in enumerate(hs):
         a, b = states[i], states[i + 1]
         if not a or _hist_sig(a) == _hist_sig(b):
             continue
-        tags = []
-        wa, wb = _hist_req(a), _hist_req(b)
-        if wb and wb is not wa:                       # a work request put this shift in
-            tags += [x for x in (_hist_kind(wb), "Escalado" if (wb.get("requesterId") or "").upper()
-                                 != (wb.get("employeeId") or "").upper() else "") if x]
-        if wa and wa is not wb and wa.get("requestStatus") != "APPROVED":   # ... or took one out
-            by = wa.get("cancelRequesterId")
-            tags += [x for x in (_hist_kind(wa), _hist_cancel(by)) if x]
-        if h.get("changeReason") == "SWAP_APPROVAL" or ((b or {}).get("swapped") and not a.get("swapped")):
-            date = next(s["date"][:10] for s in states if s and s.get("date"))
-            who = [t[1] for t in X.trades.get(date, []) if t[1]]
-            tags.append(f"{TRADE_MARK or '⇄'} {who[-1]}" if who else (TRADE_MARK or "⇄"))
-        if h.get("changeReason") == "SHIFT_EXTENSION":
-            ext = X.ext.get(((b or {}).get("id") or "").upper())
-            tags.append("A/P " + pay(*ext) if ext and any(ext) else "A/P")
-        ca, cb = _hist_code(a), _hist_code(b)
-        if ca == cb and b:                            # same code, other times (an A/P): show the times
+        swap = swap or h.get("changeReason") == "SWAP_APPROVAL" or bool((b or {}).get("swapped") and not a.get("swapped"))
+        ca, cb = shift_code(a), shift_code(b) if b else "—"
+        if ca == cb:                                  # same code, other times (an A/P): show the times
             hm = lambda s: f"{s['startTime'][11:16]}-{s['endTime'][11:16]}"
             ca, cb = f"{ca} {hm(a)}", hm(b)
-        lines.append(f"{_hist_time(h['changedAt'])}  {ca} → {cb}"
-                     + (f"  {' · '.join(tags)}" if tags else ""))
-    return lines[::-1]
+        lines.append(f"{_hist_time(h['changedAt'])}  {ca} → {cb}")
+    return lines[::-1], swap
 
 
 # Only my calendar for now (user 2026-12-30); CFG "day_history": "all" = colleagues too.
@@ -807,18 +762,12 @@ _TRADE_LINE = re.compile(r"^⇄ (.*?) ?· \S+ → \S+$")
 def with_history(desc, d):
     if not HIST_ALL and (X.emp or "").upper() != ((CFG.get("me") or {}).get("employee") or "").upper():
         return desc
-    lines = day_history(d)
+    lines, swap = day_history(d)
     if not lines:
         return desc
-    # a trade the history shows: its line above keeps only the partner, "⇄ <name>" (user 2026-12-30)
-    swaps = [l for l in lines if (TRADE_MARK or "⇄") in l.split("  ", 2)[-1]]
-    def trim(l):
-        m = _TRADE_LINE.match(l)
-        if m and swaps and (not m.group(1) or any(m.group(1) in s for s in swaps)):
-            return f"⇄ {m.group(1)}".rstrip()
-        return l
-    desc = "\n".join(trim(l) for l in desc.split("\n")) if desc else desc
-    return "\n".join(x for x in (desc, HIST_MARK) if x) + "".join("\n" + HIST_IND + l for l in lines)
+    if swap and desc:     # the trade's before → after is in the history: its line keeps only "⇄ <name>"
+        desc = "\n".join((lambda m: f"⇄ {m.group(1)}".rstrip() if m else l)(_TRADE_LINE.match(l)) for l in desc.split("\n"))
+    return "\n".join([desc, HIST_MARK, *lines] if desc else [HIST_MARK, *lines])
 
 
 def shift_events(days):
@@ -1946,7 +1895,7 @@ def send_whatsapp(number, text):
 def pay_tag(desc):
     """The pay kind from a description's "BHT 8h" / "TS 2h" / "BHT 4h + TS 4h" line: "BHT", "TS",
     "BHT+TS" (user 2026-12-29), "" for none."""
-    got = set(re.findall(r"\b(BHT|TS) \d+(?:[.,]\d+)?h\b", (desc or "").split(HIST_MARK)[0]))   # never the history below
+    got = set(re.findall(r"\b(BHT|TS) \d+(?:[.,]\d+)?h\b", above_history(desc)))   # never the history below
     return "+".join(k for k in ("BHT", "TS") if k in got)
 
 
