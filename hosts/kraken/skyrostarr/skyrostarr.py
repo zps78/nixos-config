@@ -265,7 +265,9 @@ def team_requests(start, end, emp):
             out.append({"requestId": str(x["id"]), "startDateTime": fix(s), "endDateTime": fix(e),
                         "typeName": t[0], "rosterCode": t[1], "color": t[2],
                         "status": x.get("requestStatus"), "isTimeBased": bool(p.get("timeBased")), "_kind": kind,
-                        "created": x.get("creationDateInEpochSeconds") or x.get("requestDateInEpochSeconds")})
+                        "created": x.get("creationDateInEpochSeconds") or x.get("requestDateInEpochSeconds"),
+                        "approved": ((x.get("requestAcceptance") or {}).get("latestStepResponse") or {}).get("timestamp"),
+                        "steps": len((x.get("requestAcceptance") or {}).get("steps") or [])})
     return out
 
 
@@ -926,6 +928,12 @@ def numbering(reqs):
     return out
 
 
+def direct(r):
+    """Inserted on the roster already approved - no approval steps, so nobody requested it (the
+    team lists say; requests from elsewhere carry no "steps" and count as requested)."""
+    return r.get("status") == "APPROVED" and r.get("steps") == 0
+
+
 def request_events(r, nums, days=None):
     """[(uid, event or None)] for a leave/duty request (None = cancelled/rejected: delete).
     days = {YYYY-MM-DD: roster day}: with the day history on, a whole-day request is one event
@@ -950,7 +958,23 @@ def request_events(r, nums, days=None):
     dcol = {"color": r.get("color") or None, "cls": "duty" if r.get("_kind") == "duty" else "leave"}
     transp = "OPAQUE" if r.get("_kind") == "duty" else "TRANSPARENT"   # duties = busy (work), leave = free
     if r.get("isTimeBased"):
-        return [(uid, dict(summary=name + pend, start=hms(s), end=hms(e), allday=False, desc=desc, transp=transp, **dcol, **st))]
+        # its own history, apart from the shift that day (user 2026-12-31: an IM is not mixed with
+        # the M08): when it was requested, and when it went on the roster ("+ IM 08:00-12:00" - the
+        # day's DUTY/LEAVE_APPROVAL for this request, else its last approval step)
+        # Put on the roster already approved (no approval steps: the planners inserted it, nobody
+        # asked): just the "+ IM" line, no "RQ" (user 2026-12-31)
+        tdesc = desc
+        if hist_on():
+            extra = [(r["created"], f"RQ {name}", True)] if r.get("created") and not direct(r) else []
+            if not pend:
+                rid = r["requestId"].upper()
+                on = [_hist_epoch(h["changedAt"]) for h in ((days.get(s[:10]) or {}).get("changeHistory") or [])
+                      if (h.get("leaveDutyRequestId") or "").upper() == rid and h.get("changedAt")]
+                at = max(on) if on else r.get("approved") or (r.get("created") if direct(r) else None)
+                if at:
+                    extra.append((at, f"+ {name} {s[11:16]}-{e[11:16]}", True))
+            tdesc = with_history(desc, None, None, extra)
+        return [(uid, dict(summary=name + pend, start=hms(s), end=hms(e), allday=False, desc=tdesc, transp=transp, **dcol, **st))]
     # (per-day numbering only if CFG "numbered_leave" asks for it - unset since 2026-12-23: we don't count
     # days ourselves; a count SkyRoster itself provides would belong in the description)
     if hist_on() or any((r["requestId"], dd) in nums for dd in days_of(r)):   # one event per day
@@ -960,7 +984,14 @@ def request_events(r, nums, days=None):
             dd_desc = " · ".join(x for x in (nums.get((r["requestId"], dd), ""), desc) if x)   # the count, if numbered
             # the day's history, with when the request was made: "28/12 13:11  RQ Mo" (user 2026-12-31);
             # pending: the shift is still there, so no "→ Mo" yet
-            rq = [(r["created"], f"RQ {name}", True)] if r.get("created") else []
+            # inserted already approved: no "RQ"; and where the roster has no history for the day,
+            # the insertion itself as "+ DA" (user 2026-12-31, as for the timed ones)
+            rq = []
+            if r.get("created"):
+                if not direct(r):
+                    rq = [(r["created"], f"RQ {name}", True)]
+                elif not (days.get(dd) or {}).get("changeHistory"):
+                    rq = [(r["created"], f"+ {name}", True)]
             dd_desc = with_history(dd_desc, days.get(dd), None if pend else name, rq)
             out.append((f"{uid}-{dd.replace('-', '')}",
                         dict(summary=name + pend, start=dd.replace("-", ""), end=nxt, allday=True,
