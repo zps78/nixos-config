@@ -735,7 +735,7 @@ def type_name(sh):
 # is the first publish (entry with no shift). Times = when the roster changed, Lisbon time.
 # pay_tag() (the WhatsApp diff) reads only the text above the "-" line.
 HIST_MARK = "-"   # user 2026-12-30
-HIST_PAD = "\u2003\u2009"   # ≈ the width of "▶ " (user 2026-12-31)
+HIST_PAD = "\u2003\u2009"   # ≈ the width of "► " (user 2026-12-31)
 # Every change, whatever its kind (user 2026-12-30): SkyRoster's app shows the roster as it is
 # right now (checked: approvals and planner edits there before any "published" notification;
 # a month is visible from when it is created), so each entry's time = when people could see it.
@@ -812,10 +812,10 @@ def with_history(desc, d):
     lines = day_history(d)
     if not lines:
         return desc
-    # every line indented by about the width of "▶ ", which marks the latest change and so hangs
+    # every line indented by about the width of "► ", which marks the latest change and so hangs
     # out on the left (user 2026-12-31); em space + thin space: not collapsed by Google or Nextcloud
     top = ([*desc.split("\n"), HIST_MARK] if desc else [])
-    return "\n".join([HIST_PAD + l for l in top] + ["▶ " + lines[0]] + [HIST_PAD + l for l in lines[1:]])
+    return "\n".join([HIST_PAD + l for l in top] + ["► " + lines[0]] + [HIST_PAD + l for l in lines[1:]])
 
 
 def shift_events(days):
