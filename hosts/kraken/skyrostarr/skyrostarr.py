@@ -264,7 +264,8 @@ def team_requests(start, end, emp):
             t = (names.get(str(x.get("requestTypeId") or "").upper()) or ["?"]) + ["", ""]
             out.append({"requestId": str(x["id"]), "startDateTime": fix(s), "endDateTime": fix(e),
                         "typeName": t[0], "rosterCode": t[1], "color": t[2],
-                        "status": x.get("requestStatus"), "isTimeBased": bool(p.get("timeBased")), "_kind": kind})
+                        "status": x.get("requestStatus"), "isTimeBased": bool(p.get("timeBased")), "_kind": kind,
+                        "created": x.get("creationDateInEpochSeconds") or x.get("requestDateInEpochSeconds")})
     return out
 
 
@@ -757,18 +758,19 @@ def _hist_epoch(s):
     return calendar.timegm(time.strptime(s[:19], "%Y-%m-%dT%H:%M:%S"))
 
 
-def day_history(d, now_code=None):
+def day_history(d, now_code=None, extra=()):
     """[("17/12 12:54  T16 → T14", True), ("18/09 12:14  T14 +2h", False), ...] newest first, for
     one roster day; the flag = the line may carry the ► (an A/P may not, see with_history).
     Walks the states (entry i = before its change, so the state after it = entry i+1, the last
     one = now). An empty state in between (the planner removes a shift and puts one back a
     minute later) is skipped, so that shows as one change;
     every change makes a line. now_code: the day ends with no shift because a leave/duty
-    took it (the request's code, "DA"): that last change is "T14 → DA" (user 2026-12-31)."""
+    took it (the request's code, "DA"): that last change is "T14 → DA" (user 2026-12-31).
+    extra = more (epoch, line, may carry ►) lines, e.g. the request itself: "RQ DA"."""
     hs = sorted(d.get("changeHistory") or [], key=lambda h: (h.get("changedAt") or "", h.get("version") or 0))
     states = [h.get("shift") for h in hs] + [d.get("shift")]
     cur = next((x for x in states if x), None)
-    lines = []                                        # (epoch, line)
+    lines = list(extra)                               # (epoch, line, may carry the ►)
     # the first time the day had a shift (published), even if it never changed (user 2026-12-31):
     # entry i holds the state before it, so a state first seen in entry i>0 came at entry i-1
     first = next((i for i, x in enumerate(states) if x), None)
@@ -811,10 +813,10 @@ def hist_on():
     return HIST_ALL or (X.emp or "").upper() == ((CFG.get("me") or {}).get("employee") or "").upper()
 
 
-def with_history(desc, d, now_code=None):
-    if not hist_on() or not d:
+def with_history(desc, d, now_code=None, extra=()):
+    if not hist_on() or not (d or extra):
         return desc
-    lines = day_history(d, now_code)
+    lines = day_history(d or {}, now_code, extra)
     if not lines:
         return desc
     # every line indented by about the width of "► ", which marks the latest change and so hangs
@@ -945,8 +947,10 @@ def request_events(r, nums, days=None):
         for dd in days_of(r):
             nxt = time.strftime("%Y%m%d", time.localtime(time.mktime(time.strptime(dd + " 12", "%Y-%m-%d %H")) + 86400))
             dd_desc = " · ".join(x for x in (nums.get((r["requestId"], dd), ""), desc) if x)   # the count, if numbered
-            if not pend:                                    # pending: the shift is still there, with the history
-                dd_desc = with_history(dd_desc, days.get(dd), name)
+            # the day's history, with when the request was made: "28/12 13:11  RQ Mo" (user 2026-12-31);
+            # pending: the shift is still there, so no "→ Mo" yet
+            rq = [(r["created"], f"RQ {name}", True)] if r.get("created") else []
+            dd_desc = with_history(dd_desc, days.get(dd), None if pend else name, rq)
             out.append((f"{uid}-{dd.replace('-', '')}",
                         dict(summary=name + pend, start=dd.replace("-", ""), end=nxt, allday=True,
                              desc=dd_desc, transp=transp, **dcol, **st)))
