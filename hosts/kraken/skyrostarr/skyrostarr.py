@@ -791,8 +791,11 @@ def day_history(d):
     date = next((x["date"][:10] for x in states if x and x.get("date")), "")
     for t, who, a, b, _t in X.trades.get(date, []):   # trades: approval time, with whom, given → got
         lines.append((t or 0, f"{TRADE_MARK or '⇄'} {a} → {b}"))
-    return [f"{time.strftime('%d/%m %H:%M', time.localtime(t))}  {l}" if t else l
-            for t, l in sorted(lines, key=lambda x: x[0], reverse=True)]
+    out = [f"{time.strftime('%d/%m %H:%M', time.localtime(t))}  {l}" if t else l
+           for t, l in sorted(lines, key=lambda x: x[0], reverse=True)]
+    if out:                                           # the latest change marked, Google and Nextcloud alike (user 2026-12-31)
+        out[0] = "▶ " + out[0]
+    return out
 
 
 # Only my calendar for now (user 2026-12-30); CFG "day_history": "all" = colleagues too.
