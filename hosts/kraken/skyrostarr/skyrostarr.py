@@ -726,15 +726,15 @@ def type_name(sh):
 
 
 # The day's history at the bottom of its description (user 2026-12-30), from SkyRoster's own
-# changeHistory: below a "-" line, one line per real change, newest first, just the time and
+# changeHistory: below an empty line, one line per real change, newest first, just the time and
 # before → after ("16/11 14:47  DS → T16" - no labels; the oldest line = when the day was first
 # published, "10/11 11:44  DS", on every day, user: the codes speak for themselves); a
 # trade is not there but in its own line above, with its time; an A/P is "30/12 12:44  T16 +2h".
 # Each history entry holds the shift as it was BEFORE that change (checked on several days); the
 # last one is followed by the current shift. Republishes that change nothing are left out, and so
 # is the first publish (entry with no shift). Times = when the roster changed, Lisbon time.
-# pay_tag() (the WhatsApp diff) reads only the text above the "-" line.
-HIST_MARK = "-"   # user 2026-12-30
+# pay_tag() (the WhatsApp diff) reads only the text above the empty line.
+HIST_MARK = ""    # an empty line between the description and the history (user 2026-12-31; was "-")
 HIST_PAD = "\u2003\u2009"   # ≈ the width of "► " (user 2026-12-31)
 # Every change, whatever its kind (user 2026-12-30): SkyRoster's app shows the roster as it is
 # right now (checked: approvals and planner edits there before any "published" notification;
@@ -814,8 +814,8 @@ def with_history(desc, d):
         return desc
     # every line indented by about the width of "► ", which marks the latest change and so hangs
     # out on the left (user 2026-12-31); em space + thin space: not collapsed by Google or Nextcloud
-    top = ([*desc.split("\n"), HIST_MARK] if desc else [])
-    return "\n".join([HIST_PAD + l for l in top] + ["► " + lines[0]] + [HIST_PAD + l for l in lines[1:]])
+    top = [HIST_PAD + l for l in desc.split("\n")] + [HIST_MARK] if desc else []
+    return "\n".join(top + ["► " + lines[0]] + [HIST_PAD + l for l in lines[1:]])
 
 
 def shift_events(days):
