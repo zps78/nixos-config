@@ -1178,7 +1178,7 @@ GCLASS = {"ts": "5", "bht": "11", "holiday": "4", "rotation": "9", "proj": "8"}
 # "see all event details" only the calendar colour. Colleagues get edit access (2026-12-23), so no
 # title markers by default; CFG "google_markers" ({"ts": "🟡", ...} by class) would add them again.
 GMARK = dict(CFG.get("google_markers", {}))
-GFMT = 4            # Google event format: bumping it rewrites every colleague event once (3 = markers, 4 = none)
+GFMT = 5            # Google event format: bumping it rewrites every colleague event once (3 = markers, 4 = none)  # +1 2026-12-31: descriptions in <code>
 
 
 def google_client():
@@ -1232,6 +1232,14 @@ def google_access(token_file=None, login="google-login"):
         if e.code in (400, 401):
             raise LoginNeeded(f"Google sign-in rejected (HTTP {e.code}) - log in again: sudo skyrostarr {login}")
         raise
+
+
+def g_desc(desc):
+    """Google: the description in <code> (monospace, so the history lines up; user 2026-12-31,
+    tested on the web app). Nextcloud gets the plain text."""
+    if not desc:
+        return ""
+    return "<code>" + desc.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>") + "</code>"
 
 
 class GoogleCal:
@@ -1426,7 +1434,7 @@ class GoogleCal:
         mark = GMARK.get(e.get("cls") or "")
         col = GoogleCal.color(e)
         return {"iCalUID": uid, "summary": f"{mark} {e['summary']}" if mark else e["summary"], **when,
-                "description": e.get("desc") or "", "location": e.get("loc") or "",
+                "description": g_desc(e.get("desc")), "location": e.get("loc") or "",
                 **({"colorId": col} if col else {}), "transparency": "transparent" if e["transp"] == "TRANSPARENT" else "opaque",
                 "status": "tentative" if e.get("status") == "TENTATIVE" else "confirmed",
                 "reminders": {"useDefault": False},              # never ping the calendar's owner for a colleague's shift
