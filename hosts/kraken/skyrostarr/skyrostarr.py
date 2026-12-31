@@ -757,13 +757,14 @@ def _hist_epoch(s):
     return calendar.timegm(time.strptime(s[:19], "%Y-%m-%dT%H:%M:%S"))
 
 
-def day_history(d):
+def day_history(d, now_code=None):
     """[("17/12 12:54  T16 → T14", True), ("18/09 12:14  T14 +2h", False), ...] newest first, for
     one roster day; the flag = the line may carry the ► (an A/P may not, see with_history).
     Walks the states (entry i = before its change, so the state after it = entry i+1, the last
     one = now). An empty state in between (the planner removes a shift and puts one back a
     minute later) is skipped, so that shows as one change;
-    every change makes a line."""
+    every change makes a line. now_code: the day ends with no shift because a leave/duty
+    took it (the request's code, "DA"): that last change is "T14 → DA" (user 2026-12-31)."""
     hs = sorted(d.get("changeHistory") or [], key=lambda h: (h.get("changedAt") or "", h.get("version") or 0))
     states = [h.get("shift") for h in hs] + [d.get("shift")]
     cur = next((x for x in states if x), None)
@@ -775,6 +776,10 @@ def day_history(d):
         lines.append((_hist_epoch(hs[max(first - 1, 0)]["changedAt"]), shift_code(states[first]), True))
     for i, h in enumerate(hs):
         b = states[i + 1]
+        if not b and now_code and cur and not any(states[i + 1:]):   # from here on no shift: the leave took it
+            lines.append((_hist_epoch(h["changedAt"]), f"{shift_code(cur)} → {now_code}", True))
+            cur = None
+            continue
         if not b or _hist_sig(b) == _hist_sig(cur):
             continue
         a, cur = cur, b
@@ -806,10 +811,10 @@ def hist_on():
     return HIST_ALL or (X.emp or "").upper() == ((CFG.get("me") or {}).get("employee") or "").upper()
 
 
-def with_history(desc, d):
-    if not hist_on():
+def with_history(desc, d, now_code=None):
+    if not hist_on() or not d:
         return desc
-    lines = day_history(d)
+    lines = day_history(d, now_code)
     if not lines:
         return desc
     # every line indented by about the width of "► ", which marks the latest change and so hangs
@@ -908,8 +913,12 @@ def numbering(reqs):
     return out
 
 
-def request_events(r, nums):
-    """[(uid, event or None)] for a leave/duty request (None = cancelled/rejected: delete)."""
+def request_events(r, nums, days=None):
+    """[(uid, event or None)] for a leave/duty request (None = cancelled/rejected: delete).
+    days = {YYYY-MM-DD: roster day}: with the day history on, a whole-day request is one event
+    per day (uid-YYYYMMDD), each with its day's history (user 2026-12-31: a DA, vacation...
+    split by day, "17/12 14:42  T14 → DA")."""
+    days = days or {}
     uid = f"skyroster-req-{r['requestId'].lower()}"
     if r.get("status") not in ("APPROVED", "PENDING"):
         return [(uid, None)]
@@ -931,13 +940,16 @@ def request_events(r, nums):
         return [(uid, dict(summary=name + pend, start=hms(s), end=hms(e), allday=False, desc=desc, transp=transp, **dcol, **st))]
     # (per-day numbering only if CFG "numbered_leave" asks for it - unset since 2026-12-23: we don't count
     # days ourselves; a count SkyRoster itself provides would belong in the description)
-    if any((r["requestId"], dd) in nums for dd in days_of(r)):   # numbered: one event per day, the count in the description
+    if hist_on() or any((r["requestId"], dd) in nums for dd in days_of(r)):   # one event per day
         out = []
         for dd in days_of(r):
             nxt = time.strftime("%Y%m%d", time.localtime(time.mktime(time.strptime(dd + " 12", "%Y-%m-%d %H")) + 86400))
+            dd_desc = " · ".join(x for x in (nums.get((r["requestId"], dd), ""), desc) if x)   # the count, if numbered
+            if not pend:                                    # pending: the shift is still there, with the history
+                dd_desc = with_history(dd_desc, days.get(dd), name)
             out.append((f"{uid}-{dd.replace('-', '')}",
                         dict(summary=name + pend, start=dd.replace("-", ""), end=nxt, allday=True,
-                             desc=" · ".join(x for x in (nums.get((r["requestId"], dd), ""), desc) if x), transp=transp, **dcol, **st)))
+                             desc=dd_desc, transp=transp, **dcol, **st)))
         return out
     last = time.strptime(e[:10], "%Y-%m-%d")           # whole days: all-day event, DTEND is exclusive
     endx = time.strftime("%Y%m%d", time.localtime(time.mktime(last) + 36 * 3600))
@@ -975,10 +987,11 @@ def collect(emp, start, end, own=True):
     ev.update(shift_events(days))
     reqs = team_requests(start, end, emp) if "team_leave" in PATHS else requests_list() if own else []
     nums = numbering(reqs)
+    by_date = {time.strftime("%Y-%m-%d", time.gmtime(d["epochDay"] * 86400)): d for d in days}
     cancelled, req_from = set(), None
     for r in reqs:
         req_from = min(req_from or r["startDateTime"][:10], r["startDateTime"][:10])
-        for uid, e in request_events(r, nums):
+        for uid, e in request_events(r, nums, by_date):
             if e is None:
                 cancelled.add(uid)
             elif start.replace("-", "") <= e["start"][:8] <= end.replace("-", ""):
