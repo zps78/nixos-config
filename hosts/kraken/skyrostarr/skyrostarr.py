@@ -531,8 +531,11 @@ def nice_name(n):
 
 def trade_tags(date):
     """['⇄ A. Colega · T14 → T16', ...] for a roster date, in the order they were approved.
-    ⇄ instead of "Troca com" (user 2026-12-28); no name known: '⇄ · T14 → T16'. Kept whole
-    with the day history too (user 2026-12-30): trades are approvals, not in the history."""
+    ⇄ instead of "Troca com" (user 2026-12-28); no name known: '⇄ · T14 → T16'. With the day
+    history on, only '⇄ A. Colega' here: the time and the shifts are a line of the history
+    (day_history, user 2026-12-30)."""
+    if hist_on():
+        return [f"⇄ {who}".rstrip() for _, who, a, b, _t in sorted(X.trades.get(date[:10], []))]
     return [f"⇄ {who + ' ' if who else ''}· {a} → {b}" for _, who, a, b, _t in sorted(X.trades.get(date[:10], []))]
 
 
@@ -713,19 +716,19 @@ def type_name(sh):
 
 
 # The day's history at the bottom of its description (user 2026-12-30), from SkyRoster's own
-# changeHistory: below a "—" line, one line per real change, newest first, just the time and
+# changeHistory: below a "-" line, one line per real change, newest first, just the time and
 # before → after ("16/11 14:47  DS → T16" - no labels, user: the codes speak for themselves); a
-# trade ends with the trade mark ("18/11 14:59  DS → T16 ⇄"), an A/P is "30/12 12:44  T16 +2h".
+# trade is not there but in its own line above, with its time; an A/P is "30/12 12:44  T16 +2h".
 # Each history entry holds the shift as it was BEFORE that change (checked on several days); the
 # last one is followed by the current shift. Republishes that change nothing are left out, and so
 # is the first publish (entry with no shift). Times = when the roster changed, Lisbon time.
-# pay_tag() (the WhatsApp diff) reads only the text above the "—" line.
-HIST_MARK = "—"
-# Only the planner's publications (user 2026-12-30): the planner's edits reach SkyRoster's app
-# only when published, in one batch per version (e.g. 171 days of 31 people in one minute);
-# approvals (requests, trades, leave, A/P) apply at once, and the system's own publications
-# (SYSTEM_PUBLISH, mostly right after an approval) only repeat them - both left out.
-HIST_REASONS = ("MANUAL_PUBLISH",)
+# pay_tag() (the WhatsApp diff) reads only the text above the "-" line.
+HIST_MARK = "-"   # user 2026-12-30
+# Every change, whatever its kind (user 2026-12-30): SkyRoster's app shows the roster as it is
+# right now (checked: approvals and planner edits there before any "published" notification;
+# a month is visible from when it is created), so each entry's time = when people could see it.
+# SkyRoster's "Escala Publicada published" notifications are only diff snapshots the planners
+# send now and then - not when a change became visible.
 
 
 def above_history(desc):
@@ -737,30 +740,28 @@ def _hist_sig(sh):
     return sh and ((sh.get("shiftTypeId") or "").upper(), sh.get("startTime"), sh.get("endTime"))
 
 
-def _hist_time(s):
+def _hist_epoch(s):
     import calendar
-    t = calendar.timegm(time.strptime(s[:19], "%Y-%m-%dT%H:%M:%S"))
-    return time.strftime("%d/%m %H:%M", time.localtime(t))
+    return calendar.timegm(time.strptime(s[:19], "%Y-%m-%dT%H:%M:%S"))
 
 
 def day_history(d):
     """["17/12 12:54  T16 → T14", "18/09 12:14  T14 +2h", ...] newest first, for one roster day.
     Walks the states (entry i = before its change, so the state after it = entry i+1, the last
     one = now). An empty state in between (the planner removes a shift and puts one back a
-    minute later) is skipped, so that shows as one change. Approvals move the state on silently:
-    only publications make a line (HIST_REASONS)."""
+    minute later) is skipped, so that shows as one change;
+    every change makes a line."""
     hs = sorted(d.get("changeHistory") or [], key=lambda h: (h.get("changedAt") or "", h.get("version") or 0))
     states = [h.get("shift") for h in hs] + [d.get("shift")]
     cur = next((x for x in states if x), None)
-    lines = []
+    lines = []                                        # (epoch, line)
     for i, h in enumerate(hs):
         b = states[i + 1]
         if not b or _hist_sig(b) == _hist_sig(cur):
             continue
         a, cur = cur, b
-        if h.get("changeReason") not in HIST_REASONS:
-            continue
-        swap = bool(b.get("swapped") and not a.get("swapped"))
+        if h.get("changeReason") in ("SWAP_APPROVAL", "SWAP_MIRROR_APPROVAL") or (b.get("swapped") and not a.get("swapped")):
+            continue                                  # a trade: its own line, from the trade list (below)
         ca, cb = shift_code(a), shift_code(b)
         if ca == cb:                                  # same code, longer/shorter (an A/P): "T16 +2h" (user)
             mins = lambda s: (time.mktime(time.strptime(s["endTime"][:16], "%Y-%m-%dT%H:%M"))
@@ -770,8 +771,12 @@ def day_history(d):
             change = f"{ca} {dh:+g}h" if dh else f"{ca} {hm(a)} → {hm(b)}"   # same length, moved: the times
         else:
             change = f"{ca} → {cb}"
-        lines.append(f"{_hist_time(h['changedAt'])}  {change}" + (f" {TRADE_MARK or '⇄'}" if swap else ""))
-    return lines[::-1]
+        lines.append((_hist_epoch(h["changedAt"]), change))
+    date = next((x["date"][:10] for x in states if x and x.get("date")), "")
+    for t, who, a, b, _t in X.trades.get(date, []):   # trades: approval time, with whom, given → got
+        lines.append((t or 0, f"{TRADE_MARK or '⇄'} {a} → {b}"))
+    return [f"{time.strftime('%d/%m %H:%M', time.localtime(t))}  {l}" if t else l
+            for t, l in sorted(lines, key=lambda x: x[0], reverse=True)]
 
 
 # Only my calendar for now (user 2026-12-30); CFG "day_history": "all" = colleagues too.
@@ -789,7 +794,7 @@ def with_history(desc, d):
     lines = day_history(d)
     if not lines:
         return desc
-    return "\n".join([desc, HIST_MARK, *lines] if desc else [HIST_MARK, *lines])
+    return "\n".join([desc, HIST_MARK, *lines] if desc else lines)   # nothing above: no "-" (user)
 
 
 def shift_events(days):
