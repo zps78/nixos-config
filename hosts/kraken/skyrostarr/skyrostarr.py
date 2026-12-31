@@ -984,14 +984,16 @@ def request_events(r, nums, days=None):
             dd_desc = " · ".join(x for x in (nums.get((r["requestId"], dd), ""), desc) if x)   # the count, if numbered
             # the day's history, with when the request was made: "28/12 13:11  RQ Mo" (user 2026-12-31);
             # pending: the shift is still there, so no "→ Mo" yet
-            # inserted already approved: no "RQ"; and where the roster has no history for the day,
-            # the insertion itself as "+ DA" (user 2026-12-31, as for the timed ones)
+            # inserted already approved: no "RQ". A whole-day leave REPLACES the shift ("T14 → DA",
+            # from the day's history); a day the roster has no history for never had a shift - the
+            # leave was there before the month was published - so just "24/08 16:10  DA", the
+            # state it started in, like a first publication (user 2026-12-31: a DA is no "+")
             rq = []
             if r.get("created"):
                 if not direct(r):
                     rq = [(r["created"], f"RQ {name}", True)]
                 elif not (days.get(dd) or {}).get("changeHistory"):
-                    rq = [(r["created"], f"+ {name}", True)]
+                    rq = [(r["created"], name, True)]
             dd_desc = with_history(dd_desc, days.get(dd), None if pend else name, rq)
             out.append((f"{uid}-{dd.replace('-', '')}",
                         dict(summary=name + pend, start=dd.replace("-", ""), end=nxt, allday=True,
