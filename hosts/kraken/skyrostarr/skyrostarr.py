@@ -714,11 +714,15 @@ def with_name(ours, name, code=None):
 
 def pay_lines(tags):
     """One note per line; with the day history on, what the shift pays (Feriado, TS/BHT, A/P) on
-    ONE line first, "TS 8h · A/P TS 2h", then the trade line(s) (user 2026-12-31)."""
+    ONE line first, "TS 8h + A/P TS 2h", then the trade line(s) (user 2026-12-31). An A/P is added
+    to what the shift pays, so " + " before it (the only case with two items, checked 2026-12-31
+    on every calendar); anything else would be " · "."""
     if not hist_on():
         return "\n".join(tags)
     trades = [t for t in tags if "⇄" in t]
-    paid = " · ".join(t for t in tags if t not in trades)
+    paid = ""
+    for t in (t for t in tags if t not in trades):
+        paid += (" + " if t.startswith("A/P") else " · ") + t if paid else t
     return "\n".join(x for x in [paid, *trades] if x)
 
 
@@ -758,7 +762,7 @@ def _hist_epoch(s):
     return calendar.timegm(time.strptime(s[:19], "%Y-%m-%dT%H:%M:%S"))
 
 
-def day_history(d, now_code=None, extra=()):
+def day_history(d, now_code=None, extra=(), ap=None):
     """[("17/12 12:54  T16 → T14", True), ("18/09 12:14  T14 +2h", False), ...] newest first, for
     one roster day; the flag = the line may carry the ► (an A/P may not, see with_history).
     Walks the states (entry i = before its change, so the state after it = entry i+1, the last
@@ -766,7 +770,10 @@ def day_history(d, now_code=None, extra=()):
     minute later) is skipped, so that shows as one change;
     every change makes a line. now_code: the day ends with no shift because a leave/duty
     took it (the request's code, "DA"): that last change is "T14 → DA" (user 2026-12-31).
-    extra = more (epoch, line, may carry ►) lines, e.g. the request itself: "RQ DA"."""
+    extra = more (epoch, line, may carry ►) lines, e.g. the request itself: "RQ DA".
+    ap = ("A/P TS 2h", 2): the shift's extension as SkyRoster pays it; the change that added
+    exactly those hours reads "+ A/P TS 2h", as the summary has it, not "T16 +2h", and the one that
+    took them off "- A/P TS 2h" (user 2026-12-31)."""
     hs = sorted(d.get("changeHistory") or [], key=lambda h: (h.get("changedAt") or "", h.get("version") or 0))
     states = [h.get("shift") for h in hs] + [d.get("shift")]
     cur = next((x for x in states if x), None)
@@ -793,7 +800,10 @@ def day_history(d, now_code=None, extra=()):
                               - time.mktime(time.strptime(s["startTime"][:16], "%Y-%m-%dT%H:%M"))) / 60
             dh = (mins(b) - mins(a)) / 60
             hm = lambda s: f"{s['startTime'][11:16]}-{s['endTime'][11:16]}"
-            change = f"{ca} {dh:+g}h" if dh else f"{ca} {hm(a)} → {hm(b)}"   # same length, moved: the times
+            if ap and abs(dh) == ap[1]:               # the A/P put on or taken off: "+ A/P TS 2h" / "- A/P TS 2h"
+                change = ("+ " if dh > 0 else "- ") + ap[0]
+            else:                                     # same length, moved: the times
+                change = f"{ca} {dh:+g}h" if dh else f"{ca} {hm(a)} → {hm(b)}"
         else:
             change = f"{ca} → {cb}"
         lines.append((_hist_epoch(h["changedAt"]), change, ca != cb))
@@ -813,10 +823,10 @@ def hist_on():
     return HIST_ALL or (X.emp or "").upper() == ((CFG.get("me") or {}).get("employee") or "").upper()
 
 
-def with_history(desc, d, now_code=None, extra=()):
+def with_history(desc, d, now_code=None, extra=(), ap=None):
     if not hist_on() or not (d or extra):
         return desc
-    lines = day_history(d or {}, now_code, extra)
+    lines = day_history(d or {}, now_code, extra, ap)
     if not lines:
         return desc
     # every line indented by about the width of "► ", which marks the latest change and so hangs
@@ -881,7 +891,8 @@ def shift_events(days):
             splits.append(ext)
         color, cls = work_color(splits) or ((COLORS["holiday"], "holiday") if holiday else type_color(sh, "shift"))
         ev[uid] = dict(summary=traded(code, sh.get("swapped")), start=hms(sh["startTime"]), end=hms(sh["endTime"]), allday=False,
-                       desc=with_history(with_name(pay_lines(tags), type_name(sh), code), d),   # one note per line (user 2026-12-28): TS/BHT, ⇄ trade, A/P, then the type's name
+                       desc=with_history(with_name(pay_lines(tags), type_name(sh), code), d,
+                                         ap=("A/P " + pay(*ext), sum(ext)) if ext and any(ext) else None),   # one note per line (user 2026-12-28): TS/BHT, ⇄ trade, A/P, then the type's name
                        transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"),   # workplace: working shifts only
                        color=color, cls=cls)
     return ev
