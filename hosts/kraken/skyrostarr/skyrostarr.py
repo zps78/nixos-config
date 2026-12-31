@@ -797,8 +797,8 @@ def day_history(d):
     return out
 
 
-# Only my calendar for now (user 2026-12-30); CFG "day_history": "all" = colleagues too.
-HIST_ALL = CFG.get("day_history") == "all"
+# Everyone since 2026-12-31 (user; was mine only); CFG "day_history": "me" = only my calendar again.
+HIST_ALL = CFG.get("day_history", "all") != "me"
 
 
 def hist_on():
