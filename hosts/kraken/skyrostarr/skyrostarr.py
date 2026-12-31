@@ -711,6 +711,16 @@ def with_name(ours, name, code=None):
     return "\n".join(x for x in (ours, name) if x)
 
 
+def pay_lines(tags):
+    """One note per line; with the day history on, what the shift pays (Feriado, TS/BHT, A/P) on
+    ONE line first, "TS 8h · A/P TS 2h", then the trade line(s) (user 2026-12-31)."""
+    if not hist_on():
+        return "\n".join(tags)
+    trades = [t for t in tags if "⇄" in t]
+    paid = " · ".join(t for t in tags if t not in trades)
+    return "\n".join(x for x in [paid, *trades] if x)
+
+
 def type_name(sh):
     return X.type_names.get((sh.get("shiftTypeId") or "").upper())
 
@@ -855,7 +865,7 @@ def shift_events(days):
             splits.append(ext)
         color, cls = work_color(splits) or ((COLORS["holiday"], "holiday") if holiday else type_color(sh, "shift"))
         ev[uid] = dict(summary=traded(code, sh.get("swapped")), start=hms(sh["startTime"]), end=hms(sh["endTime"]), allday=False,
-                       desc=with_history(with_name("\n".join(tags), type_name(sh), code), d),   # one note per line (user 2026-12-28): TS/BHT, ⇄ trade, A/P, then the type's name
+                       desc=with_history(with_name(pay_lines(tags), type_name(sh), code), d),   # one note per line (user 2026-12-28): TS/BHT, ⇄ trade, A/P, then the type's name
                        transp="OPAQUE", loc=CFG.get("location"), geo=CFG.get("geo"),   # workplace: working shifts only
                        color=color, cls=cls)
     return ev
