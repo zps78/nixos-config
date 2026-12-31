@@ -717,7 +717,8 @@ def type_name(sh):
 
 # The day's history at the bottom of its description (user 2026-12-30), from SkyRoster's own
 # changeHistory: below a "-" line, one line per real change, newest first, just the time and
-# before → after ("16/11 14:47  DS → T16" - no labels, user: the codes speak for themselves); a
+# before → after ("16/11 14:47  DS → T16" - no labels; the oldest line = when the day was first
+# published, "10/11 11:44  DS", on every day, user: the codes speak for themselves); a
 # trade is not there but in its own line above, with its time; an A/P is "30/12 12:44  T16 +2h".
 # Each history entry holds the shift as it was BEFORE that change (checked on several days); the
 # last one is followed by the current shift. Republishes that change nothing are left out, and so
@@ -755,6 +756,11 @@ def day_history(d):
     states = [h.get("shift") for h in hs] + [d.get("shift")]
     cur = next((x for x in states if x), None)
     lines = []                                        # (epoch, line)
+    # the first time the day had a shift (published), even if it never changed (user 2026-12-31):
+    # entry i holds the state before it, so a state first seen in entry i>0 came at entry i-1
+    first = next((i for i, x in enumerate(states) if x), None)
+    if first is not None and hs:
+        lines.append((_hist_epoch(hs[max(first - 1, 0)]["changedAt"]), shift_code(states[first])))
     for i, h in enumerate(hs):
         b = states[i + 1]
         if not b or _hist_sig(b) == _hist_sig(cur):
