@@ -812,8 +812,9 @@ def day_history(d, now_code=None, extra=(), ap=None):
     date = next((x["date"][:10] for x in states if x and x.get("date")), "")
     for t, who, a, b, _t in X.trades.get(date, []):   # trades: approval time, with whom, given → got
         lines.append((t or 0, f"{TRADE_MARK or '⇄'} {a} → {b}", True))
+    # newest first; two in the same minute: the later one in the history first (it is the newer)
     return [(f"{time.strftime('%d/%m %H:%M', time.localtime(t))}  {l}" if t else l, mark)
-            for t, l, mark in sorted(lines, key=lambda x: x[0], reverse=True)]
+            for _, (t, l, mark) in sorted(enumerate(lines), key=lambda x: (x[1][0], x[0]), reverse=True)]
 
 
 # Everyone since 2026-12-31 (user; was mine only); CFG "day_history": "me" = only my calendar again.
@@ -928,6 +929,25 @@ def numbering(reqs):
     return out
 
 
+# A pending request's title: "RQ Mo", as its history line says (user 2026-12-31). Older state and
+# snapshots still hold "Mo (pendente)": norm_title() reads both the same, so the switch itself is
+# no change to the WhatsApp messages or alerts.
+PENDING = "RQ "
+OLD_PENDING = " (pendente)"
+
+
+def pend_title(name, pending):
+    return PENDING + name if pending else name
+
+
+def norm_title(t):
+    return PENDING + t[:-len(OLD_PENDING)] if t and t.endswith(OLD_PENDING) else t
+
+
+def is_pending(t):
+    return norm_title(t or "").startswith(PENDING)
+
+
 def direct(r):
     """Inserted on the roster already approved - no approval steps, so nobody requested it (the
     team lists say; requests from elsewhere carry no "steps" and count as requested)."""
@@ -948,7 +968,7 @@ def request_events(r, nums, days=None):
     # title = SkyRoster's own code for the type (LF, DA, FV, IM, fp...), as its grid shows it;
     # CFG["leave_codes"] only for deliberate exceptions; no code at all -> the type's name
     name = CFG.get("leave_codes", {}).get(num.strip()) or r.get("rosterCode") or (rest or r["typeName"])
-    pend = " (pendente)" if r.get("status") == "PENDING" else ""
+    pend = r.get("status") == "PENDING"                                   # title "RQ Mo" (user 2026-12-31; was "Mo (pendente)")
     st = {"status": "TENTATIVE"} if pend else {}                      # pending requests really are tentative
     if r["typeName"] in CFG.get("hidden_types", []) or num.strip() in CFG.get("hidden_types", []):
         return [(uid, None)]                               # bookkeeping entries, not days (config)
@@ -974,7 +994,7 @@ def request_events(r, nums, days=None):
                 if at:
                     extra.append((at, f"+ {name} {s[11:16]}-{e[11:16]}", True))
             tdesc = with_history(desc, None, None, extra)
-        return [(uid, dict(summary=name + pend, start=hms(s), end=hms(e), allday=False, desc=tdesc, transp=transp, **dcol, **st))]
+        return [(uid, dict(summary=pend_title(name, pend), start=hms(s), end=hms(e), allday=False, desc=tdesc, transp=transp, **dcol, **st))]
     # (per-day numbering only if CFG "numbered_leave" asks for it - unset since 2026-12-23: we don't count
     # days ourselves; a count SkyRoster itself provides would belong in the description)
     if hist_on() or any((r["requestId"], dd) in nums for dd in days_of(r)):   # one event per day
@@ -988,20 +1008,25 @@ def request_events(r, nums, days=None):
             # from the day's history); a day the roster has no history for never had a shift - the
             # leave was there before the month was published - so just "24/08 16:10  DA", the
             # state it started in, like a first publication (user 2026-12-31: a DA is no "+")
+            # Requested and approved for a day the roster has no history for (asked before the month
+            # was published): "RQ LF" and, at its approval, "LF" - without it, it reads as still pending
             rq = []
+            nohist = not (days.get(dd) or {}).get("changeHistory")
             if r.get("created"):
                 if not direct(r):
                     rq = [(r["created"], f"RQ {name}", True)]
-                elif not (days.get(dd) or {}).get("changeHistory"):
+                    if nohist and not pend and r.get("approved"):
+                        rq.append((r["approved"], name, True))
+                elif nohist:
                     rq = [(r["created"], name, True)]
             dd_desc = with_history(dd_desc, days.get(dd), None if pend else name, rq)
             out.append((f"{uid}-{dd.replace('-', '')}",
-                        dict(summary=name + pend, start=dd.replace("-", ""), end=nxt, allday=True,
+                        dict(summary=pend_title(name, pend), start=dd.replace("-", ""), end=nxt, allday=True,
                              desc=dd_desc, transp=transp, **dcol, **st)))
         return out
     last = time.strptime(e[:10], "%Y-%m-%d")           # whole days: all-day event, DTEND is exclusive
     endx = time.strftime("%Y%m%d", time.localtime(time.mktime(last) + 36 * 3600))
-    return [(uid, dict(summary=name + pend, start=ymd(s), end=endx, allday=True, desc=desc, transp=transp, **dcol, **st))]
+    return [(uid, dict(summary=pend_title(name, pend), start=ymd(s), end=endx, allday=True, desc=desc, transp=transp, **dcol, **st))]
 
 
 def collect(emp, start, end, own=True):
@@ -1938,7 +1963,7 @@ def cmd_sync(full=False, dry=False, person=None, history=False):
 
     # alerts - never on the very first run, never for description/location-only changes
     fresh_uids = set(fresh.values())
-    when = lambda e: e and (e["summary"], e["start"], e["end"], e["allday"])
+    when = lambda e: e and (norm_title(e["summary"]), e["start"], e["end"], e["allday"])
     future, past = [], {"added": 0, "changed": 0, "removed": 0, "months": set()}
     for u in sorted(set(changed) | set(gone), key=lambda u: (new.get(u) or oldev.get(u))["start"]):
         e_new, e_old = new.get(u), oldev.get(u)
@@ -2048,13 +2073,12 @@ def digest_snapshot(events, today8):
 # events if any (a multi-day one on every day it covers), else its roster day (shift or day off -
 # a night on the roster day it belongs to, as SkyRoster files it); timed requests are added
 # ("M08 + X"). No code at all: "?" (never seen - a day always has one).
-# Pending requests ("Mo (pendente)") replace nothing - the shift stays until SkyRoster approves
-# them, and then the shift goes (user 2026-12-28). So they are kept apart:
-#   new pending request          "Dom 17: [+] Mo (pendente)"
-#   gone (refused, cancelled,    "Dom 17: [-] Mo (pendente)"      (user 2026-12-28: [+]/[-], no guessing
+# Pending requests ("RQ Mo"; was "Mo (pendente)") replace nothing - the shift stays until SkyRoster
+# approves them, and then the shift goes (user 2026-12-28). So they are kept apart:
+#   new pending request          "Dom 17: [+] RQ Mo"
+#   gone (refused, cancelled,    "Dom 17: [-] RQ Mo"              (user 2026-12-28: [+]/[-], no guessing
 #   withdrawn)                                                      what a refusal looks like)
-#   approved (the shift goes)    "Dom 17: Mo (pendente) → Mo"     - the shift's removal not mentioned
-PENDING = " (pendente)"
+#   approved (the shift goes)    "Dom 17: RQ Mo → Mo"             - the shift's removal not mentioned
 
 def day_codes(events, today8):
     """{YYYYMMDD: {"req": [...], "shift": [...], "timed": [...], "pend": [...]}} for today on."""
@@ -2074,7 +2098,7 @@ def day_codes(events, today8):
                     break
         else:
             kind, days = "timed", [e["start"][:8]]
-        if e["summary"].endswith(PENDING):
+        if is_pending(e["summary"]):
             kind = "pend"
         for d in days:
             if d >= today8:
@@ -2101,14 +2125,14 @@ def day_change(a, b):
         if added and gone:
             return (" ", " + ".join(gone), " + ".join(added))
         return ("+", None, " + ".join(added)) if added else ("-", None, " + ".join(gone))
-    if gone and bb == " + ".join(x.replace(PENDING, "") for x in gone):
+    if gone and bb == " + ".join(x.removeprefix(PENDING) for x in gone):
         return (" ", " + ".join(gone), bb)          # approved: the shift it replaces goes unmentioned
     extra = "".join([f"; [-] {x}" for x in gone] + [f"; [+] {x}" for x in added])   # rare: both at once
     return (" ", ba, bb + extra)
 
 
 def change_text(c):
-    """A change as text: "[+] Mo (pendente)", "DC → T14 ⇄"."""
+    """A change as text: "[+] RQ Mo", "DC → T14 ⇄"."""
     kind, x, y = c
     return f"[{kind}] {y}" if kind in "+-" else f"{x} > {y}"
 
@@ -2125,10 +2149,10 @@ def digest_changes(base, events, today8, proj_days):
     def old_tag(u, e):
         if "tag" in e:
             return e["tag"]
-        return ntag.get(u, "") if u in now and now[u]["summary"] == e["summary"] else ""
-    before = {u: {**e, "summary": with_tag(e["summary"], old_tag(u, e))}
+        return ntag.get(u, "") if u in now and norm_title(now[u]["summary"]) == norm_title(e["summary"]) else ""
+    before = {u: {**e, "summary": with_tag(norm_title(e["summary"]), old_tag(u, e))}
               for u, e in base["events"].items() if _reaches(e, today8)}
-    now = {u: {**e, "summary": with_tag(e["summary"], ntag[u])} for u, e in now.items()}
+    now = {u: {**e, "summary": with_tag(norm_title(e["summary"]), ntag[u])} for u, e in now.items()}
     last = base.get("last_real")
     # a newly published month: its days are new roster days after the last one we had
     fresh = {} if not last else {
@@ -2176,7 +2200,7 @@ def whatsapp_text(ch, today8):
           Sáb 02:   T14    > M08 BHT
           Dom 03:   DC ⇄   > T14
           Ter 05:   Fo     > M08 TS
-          Dom 10: + Mo (pendente)
+          Dom 10: + RQ Mo
 
         + Fev                          (a newly published month: only the days that differ
           Ter 02:   M08    > T14        from the projected rotation, projected -> published)
