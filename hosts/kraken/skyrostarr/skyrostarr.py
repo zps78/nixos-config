@@ -758,7 +758,8 @@ def _hist_epoch(s):
 
 
 def day_history(d):
-    """["17/12 12:54  T16 → T14", "18/09 12:14  T14 +2h", ...] newest first, for one roster day.
+    """[("17/12 12:54  T16 → T14", True), ("18/09 12:14  T14 +2h", False), ...] newest first, for
+    one roster day; the flag = the line may carry the ► (an A/P may not, see with_history).
     Walks the states (entry i = before its change, so the state after it = entry i+1, the last
     one = now). An empty state in between (the planner removes a shift and puts one back a
     minute later) is skipped, so that shows as one change;
@@ -771,7 +772,7 @@ def day_history(d):
     # entry i holds the state before it, so a state first seen in entry i>0 came at entry i-1
     first = next((i for i, x in enumerate(states) if x), None)
     if first is not None and hs:
-        lines.append((_hist_epoch(hs[max(first - 1, 0)]["changedAt"]), shift_code(states[first])))
+        lines.append((_hist_epoch(hs[max(first - 1, 0)]["changedAt"]), shift_code(states[first]), True))
     for i, h in enumerate(hs):
         b = states[i + 1]
         if not b or _hist_sig(b) == _hist_sig(cur):
@@ -788,13 +789,12 @@ def day_history(d):
             change = f"{ca} {dh:+g}h" if dh else f"{ca} {hm(a)} → {hm(b)}"   # same length, moved: the times
         else:
             change = f"{ca} → {cb}"
-        lines.append((_hist_epoch(h["changedAt"]), change))
+        lines.append((_hist_epoch(h["changedAt"]), change, ca != cb))
     date = next((x["date"][:10] for x in states if x and x.get("date")), "")
     for t, who, a, b, _t in X.trades.get(date, []):   # trades: approval time, with whom, given → got
-        lines.append((t or 0, f"{TRADE_MARK or '⇄'} {a} → {b}"))
-    out = [f"{time.strftime('%d/%m %H:%M', time.localtime(t))}  {l}" if t else l
-           for t, l in sorted(lines, key=lambda x: x[0], reverse=True)]
-    return out
+        lines.append((t or 0, f"{TRADE_MARK or '⇄'} {a} → {b}", True))
+    return [(f"{time.strftime('%d/%m %H:%M', time.localtime(t))}  {l}" if t else l, mark)
+            for t, l, mark in sorted(lines, key=lambda x: x[0], reverse=True)]
 
 
 # Everyone since 2026-12-31 (user; was mine only); CFG "day_history": "me" = only my calendar again.
@@ -813,9 +813,13 @@ def with_history(desc, d):
     if not lines:
         return desc
     # every line indented by about the width of "► ", which marks the latest change and so hangs
-    # out on the left (user 2026-12-31); em space + thin space: not collapsed by Google or Nextcloud
+    # out on the left (user 2026-12-31); em space + thin space: not collapsed by Google or Nextcloud.
+    # The ► goes on the latest line that put the person on the shift they work: an A/P (same
+    # shift, hours added or moved) can be newer but is not that line (user 2026-12-31: a
+    # "T16 +2h" is still a T16, so the ► stays on the "DS → T16" above it)
+    at = next((i for i, (_, m) in enumerate(lines) if m), 0)
     top = [HIST_PAD + l for l in desc.split("\n")] + [HIST_MARK] if desc else []
-    return "\n".join(top + ["► " + lines[0]] + [HIST_PAD + l for l in lines[1:]])
+    return "\n".join(top + [("► " if i == at else HIST_PAD) + l for i, (l, _) in enumerate(lines)])
 
 
 def shift_events(days):
