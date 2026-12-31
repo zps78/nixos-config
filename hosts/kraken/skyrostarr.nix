@@ -60,8 +60,9 @@ let
   src = ./skyrostarr;
   script = "${src}/skyrostarr.py";
   webPort = 8099;
+  meGoogle = "SkyRostarr-ZP";   # my roster mirrored to a Google calendar too, in the account of google-login
   env = "SKYROSTARR_STATE=/var/lib/skyrostarr SKYROSTARR_CONFIG=${config.age.secrets.skyrostarr-config.path}"
-    + " SKYROSTARR_CALENDAR=roster NEXTCLOUD_URL=https://${config.myServices.nextcloud.hostName} NEXTCLOUD_USER=zp"
+    + " SKYROSTARR_CALENDAR=roster SKYROSTARR_ME_GOOGLE=${meGoogle} NEXTCLOUD_URL=https://${config.myServices.nextcloud.hostName} NEXTCLOUD_USER=zp"
     + " NEXTCLOUD_PASSWORD_FILE=${config.age.secrets.skyroster-nextcloud.path}"   # for backfill/types by hand
     + " GOOGLE_CLIENT_FILE=${config.age.secrets.vdirsyncer-google-client.path}"    # google-login, --person dry runs
     + " GOWA_ENV_FILE=${config.age.secrets.gowa-env.path}";                       # digest by hand: WhatsApp (gowa.nix)
@@ -175,6 +176,7 @@ in
     environment = {
       SKYROSTARR_STATE = "/var/lib/skyrostarr";
       SKYROSTARR_CALENDAR = "roster";
+      SKYROSTARR_ME_GOOGLE = meGoogle;
       NEXTCLOUD_URL = "https://${config.myServices.nextcloud.hostName}";
       NEXTCLOUD_USER = "zp";
       NTFY_SERVER = lib.optionalString config.myServices.alerts.enable config.myServices.alerts.server;

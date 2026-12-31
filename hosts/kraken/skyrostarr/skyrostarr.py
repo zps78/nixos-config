@@ -1721,6 +1721,12 @@ def all_people(include_disabled=False):
     out = [dict(key="me", name="me", emp=(CFG.get("me") or {}).get("employee"), own=True, notify=True, sink="nextcloud", state=STATE_DIR,
                 projection=CFG.get("projection"), night_view=night_view(CFG.get("me")),
                 **contact_fields(CFG.get("me")))]
+    # my roster in a Google calendar too (user 2026-12-31), besides Nextcloud: the same data as
+    # "me" (history, projection), its own state; no WhatsApp/sharing from this copy
+    me_google = os.environ.get("SKYROSTARR_ME_GOOGLE") or (CFG.get("me") or {}).get("google_calendar")
+    if me_google:
+        out.append(dict(out[0], key="me-google", name="me (Google)", notify=False, sink="google", calendar=me_google,
+                        state=STATE_DIR / "people" / "me-google", share_emails=[], whatsapp=[]))
     for k, c in (CFG.get("people") or {}).items():
         if include_disabled or c.get("enabled", True):
             out.append(dict(key=k, name=c.get("name", k), emp=c["employee"], own=False, notify=False,
