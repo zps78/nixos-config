@@ -1,7 +1,7 @@
 # ../../hosts/kraken/rea.nix
 #
 # REA - Reverse Engineer Anything (github.com/morluto/rea, 2027-01-01): an MCP server that
-# lets Claude look inside software (Ghidra for native code, JADX for Android, Unblob for
+# lets Claude look inside software (Ghidra for native code, JADX for Android, Binwalk/Unblob for
 # firmware). Shown in the Claude app as "kraken-rea", separate from the normal sessions.
 #
 # REA is not a sandbox and what it opens may be hostile (also as text aimed at the agent), so
@@ -55,8 +55,7 @@ let
       -- /etc/profiles/per-user/rea/bin/rea mcp && claude mcp list
   '';
 
-  # binwalk is broken in this nixpkgs (uefi-firmware-parser); unblob covers firmware
-  tools = [ rea register pkgs.claude-code pkgs.ghidra pkgs.jadx pkgs.unblob pkgs.jdk25 pkgs.file pkgs.unzip ];
+  tools = [ rea register pkgs.claude-code pkgs.ghidra pkgs.jadx pkgs.binwalk pkgs.unblob pkgs.jdk25 pkgs.file pkgs.unzip ];
 
   environment = {
     HOME = home;
