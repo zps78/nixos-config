@@ -93,6 +93,9 @@ let
   starter = pkgs.writeShellScriptBin "whisper-batch" ''
     [ $# -eq 1 ] || { echo "usage: sudo whisper-batch <directory>"; exit 1; }
     d=$(${pkgs.coreutils}/bin/realpath -e "$1") || exit 1
+    if ${config.systemd.package}/bin/systemctl list-units --plain --no-legend --state=active,activating,deactivating 'study-course@*' | ${pkgs.gnugrep}/bin/grep -q .; then
+      echo "a study run is on and needs the GPU (study.nix) - wait for it, or: sudo systemctl stop 'study-course@*'"; exit 1
+    fi
     u="whisper-batch@$(${config.systemd.package}/bin/systemd-escape --path "$d").service"
     ${config.systemd.package}/bin/systemctl start --no-block "$u" && echo "started $u - follow: journalctl -fu '$u'"
   '';
