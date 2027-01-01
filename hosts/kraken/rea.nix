@@ -15,9 +15,9 @@
 # Once, after the first switch:
 #   sudo rea-shell               a shell as rea with exactly the service's restrictions
 #     claude auth login          full claude.ai login, as for claude-remote
+#     claude remote-control      y to the folder and to enabling it, wait for "Ready", Ctrl+C
 #     rea-register               adds REA to this user's Claude (not "rea setup": it saves store
 #                                paths that an update breaks)
-#     claude remote-control      y to the folder and to enabling it, wait for "Ready", Ctrl+C
 #     exit
 #   sudo systemctl start claude-rea
 #
