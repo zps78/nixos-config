@@ -70,11 +70,10 @@ let
   script = "${src}/skyrostarr.py";
   webPort = 8099;
   waPort = 8098;                # incoming WhatsApp messages from GOWA (gowa.nix has the same number)
-  # the team roster PDF: Chromium prints the page; Fira Sans, or the layout shifts
-  gridEnv = {
-    SKYROSTARR_CHROMIUM = "${pkgs.chromium}/bin/chromium";
-    FONTCONFIG_FILE = "${pkgs.makeFontsConf { fontDirectories = [ pkgs.fira-sans ]; }}";
-  };
+  # the team roster PDF: WeasyPrint lays the page out (Chromium embedded the fonts as Type 3:
+  # 4x the size, softer text); Fira Sans through its own fontconfig, or the layout shifts
+  gridPython = pkgs.python3.withPackages (ps: [ ps.weasyprint ]);
+  gridEnv.FONTCONFIG_FILE = "${pkgs.makeFontsConf { fontDirectories = [ pkgs.fira-sans ]; }}";
   meGoogle = "SkyRostarr-ZP";   # my roster mirrored to a Google calendar too, in the account of google-login
   env = "SKYROSTARR_STATE=/var/lib/skyrostarr SKYROSTARR_CONFIG=${config.age.secrets.skyrostarr-config.path}"
     + " SKYROSTARR_CALENDAR=roster SKYROSTARR_ME_GOOGLE=${meGoogle} NEXTCLOUD_URL=https://${config.myServices.nextcloud.hostName} NEXTCLOUD_USER=zp"
@@ -111,11 +110,11 @@ let
     # WhatsApp requests for the team roster PDF (2027-01-01): started by skyrostarr-grid.path when
     # the listener queues one; reads everyone first when the last read is over 2 h old
     skyrostarr-grid      = { what = "team roster PDFs asked for by WhatsApp"; exec = "${src}/grid.py drain";
-                             timeout = "20min"; grace = "0"; timer = false; env = gridEnv; rw = [ "/var/lib/skyrostarr-wa" ]; };
+                             timeout = "20min"; grace = "0"; timer = false; env = gridEnv; python = gridPython; rw = [ "/var/lib/skyrostarr-wa" ]; };
   };
   gridCli = pkgs.writeShellScriptBin "skyrostarr-grid" ''
     exec env ${env} ${lib.concatStringsSep " " (lib.mapAttrsToList (k: v: "${k}=${v}") gridEnv)} \
-      ${pkgs.python3}/bin/python3 -I ${src}/grid.py "$@"
+      ${gridPython}/bin/python3 -I ${src}/grid.py "$@"
   '';
   login = pkgs.writeShellScriptBin "skyrostarr-login" ''
     exec env ${env} ${pkgs.python3}/bin/python3 -I ${script} login
@@ -251,7 +250,7 @@ in
     } // (v.env or { });
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${pkgs.python3}/bin/python3 -I ${v.exec or "${script} ${v.cmd}"}";
+      ExecStart = "${v.python or pkgs.python3}/bin/python3 -I ${v.exec or "${script} ${v.cmd}"}";
       ReadWritePaths = v.rw or [ ];
       StateDirectory = "skyrostarr";
       StateDirectoryMode = "0700";

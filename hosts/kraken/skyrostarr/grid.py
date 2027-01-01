@@ -4,7 +4,7 @@ left (by team), days across - framed on the row of whoever asked (user 2027-01-0
 
   grid.py MON YY [--person KEY] [--out FILE.pdf] [--html FILE.html] [--refresh]
                  one month by hand ("JAN 27"); --person: whose row is framed (default me);
-                 --html: only the page (no Chromium); --refresh: read everyone now
+                 --html: only the page (no PDF); --refresh: read everyone now
   grid.py drain  the WhatsApp requests waiting in the spool (wahook.py puts them there):
                  who asked (their number, switched on in the settings), which month, send the PDF
 
@@ -25,7 +25,7 @@ draft's label) lives in the private config under "grid" - names stay out of this
   "grid": {"unit": "...", "draft": "rascunho 18-12", "local_holidays": ["06-24"],
            "teams": {"A": ["ROW", ...], ...}, "others": ["ROW", ...]}
 where ROW is a person's "projection_row" (their line in the draft)."""
-import datetime as dt, fcntl, html, json, os, re, shutil, subprocess, sys, tempfile, time, uuid
+import datetime as dt, fcntl, html, json, os, re, sys, tempfile, time, uuid
 import urllib.request, urllib.error, base64
 from pathlib import Path
 
@@ -40,7 +40,6 @@ SPOOL = Path(os.environ.get("SKYROSTARR_WA_SPOOL", "/var/lib/skyrostarr-wa/spool
 FRESH_H = float(os.environ.get("SKYROSTARR_GRID_FRESH_HOURS", "2"))
 DAILY_CAP = int(os.environ.get("SKYROSTARR_GRID_DAILY", "8"))     # PDFs per person per day (GOWA's send limit is shared)
 LOCK_WAIT = int(os.environ.get("SKYROSTARR_GRID_LOCK_WAIT", "600"))   # seconds to wait for a running sync
-CHROMIUM = os.environ.get("SKYROSTARR_CHROMIUM", "chromium")
 
 MON = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"]
 MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto",
@@ -341,7 +340,7 @@ def page_html(y, mo, framed="me", refreshed=None, failed=()):
 # TS (yellow) and BHT (pale red); trades in green; TS/BHT/trades semi-bold; projection grey.
 CSS = """
 @page { size: A4 landscape; margin: 6mm 7mm; }
-* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+* { box-sizing: border-box; }
 body { margin: 0; font-family: 'Fira Sans', sans-serif; color: #1c1b1f; }
 table.grid { border-collapse: separate; border-spacing: 0; width: 100%; table-layout: fixed; }
 col.c-team { width: 12px; } col.c-name { width: 74px; }
@@ -378,34 +377,25 @@ td.trade .v { color: #2e7d32; font-weight: 600; }
 td.gap { background: #e6e6e6 !important; }
 .note { color: #9e9e9e; }
 .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 11px; margin-top: 4px; font-size: 6.2pt; color: #49454f; }
-.legend .li { display: inline-flex; align-items: center; gap: 6px; }
+.legend .li { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .legend .codes { margin-left: auto; }
 table.lt { border-collapse: collapse; }
 table.lt td { width: 24px; height: 15px; font-size: 7pt; text-align: center; position: relative; padding: 0; }
 """
 
 
-def pdf_pages(data):
-    return len(re.findall(rb"/Type\s*/Page(?![s\w])", data))
-
-
 def render_pdf(page, out):
-    """page(row height) -> HTML; Chromium prints it. One page or a smaller row height."""
-    with tempfile.TemporaryDirectory(prefix="skyrostarr-grid-") as tmp:
-        for row in (17, 16, 15, 14):
-            src = Path(tmp) / "page.html"
-            src.write_text(page.replace("height: ROWpx", f"height: {row}px"))
-            dst = Path(tmp) / "page.pdf"
-            subprocess.run([CHROMIUM, "--headless=new", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage",
-                            "--no-first-run", "--no-pdf-header-footer", f"--user-data-dir={tmp}/profile",
-                            f"--print-to-pdf={dst}", src.as_uri()],
-                           check=True, timeout=120, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           env=dict(os.environ, HOME=tmp))
-            data = dst.read_bytes()
-            if pdf_pages(data) == 1:
-                Path(out).write_bytes(data)
-                return row
-        raise RuntimeError("the month does not fit on one page")
+    """page(row height) -> HTML; WeasyPrint lays it out. One page or a smaller row height.
+    WeasyPrint, not Chromium (user 2027-01-01): Chromium embeds the fonts as Type 3 (each
+    letter a drawing) - 4x the size and softer text in phone viewers; WeasyPrint embeds Fira
+    Sans itself (~150 KB a page)."""
+    import weasyprint                        # the grid unit's Python has it (skyrostarr.nix)
+    for row in (17, 16, 15, 14):
+        doc = weasyprint.HTML(string=page.replace("height: ROWpx", f"height: {row}px")).render()
+        if len(doc.pages) == 1:
+            doc.write_pdf(out)
+            return row
+    raise RuntimeError("the month does not fit on one page")
 
 
 def month_pdf(y, mo, framed, out, force=False):
