@@ -2,11 +2,13 @@
 #
 # Claude Code on kraken, driven from elsewhere (2027-01-01): `claude remote-control`
 # as a service, so kraken is always there in the Claude app / claude.ai/code to start and
-# steer sessions. They run here, as zp, in ~/nixos-config. Outbound HTTPS only - no port,
+# steer sessions. They run here, as zp, in ~/zp-hq (private home repo: shared rules + notes,
+# points at the other repos). Outbound HTTPS only - no port,
 # no tunnel route. Transcripts are kept by Anthropic while it's connected.
 #
-# Once, over SSH, after the first switch (the service waits for the login file):
-#   cd ~/nixos-config
+# Once, over SSH, before the service first runs (it waits for the login file and the clone):
+#   clone zp-hq to ~/zp-hq     own deploy key, write access to that repo only
+#   cd ~/zp-hq
 #   claude auth login            full claude.ai login; setup-token / API keys don't work here
 #   claude remote-control        answer y to trusting the folder and enabling it, wait for
 #                                "Ready", then Ctrl+C
@@ -36,14 +38,17 @@ in
     wantedBy = [ "multi-user.target" ];
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
-    unitConfig.ConditionPathExists = "${home}/.claude/.credentials.json";   # not logged in yet: skip, don't fail
+    unitConfig.ConditionPathExists = [   # not logged in / not cloned yet: skip, don't fail
+      "${home}/.claude/.credentials.json"
+      "${home}/zp-hq/.git"
+    ];
     startLimitIntervalSec = 0;      # keep trying through long outages
     restartIfChanged = false;       # see above
     # the same tools as in zp's SSH shell, sudo wrapper included
     environment.PATH = lib.mkForce "/run/wrappers/bin:/etc/profiles/per-user/zp/bin:/run/current-system/sw/bin";
     serviceConfig = {
       User = "zp";
-      WorkingDirectory = "${home}/nixos-config";
+      WorkingDirectory = "${home}/zp-hq";
       ExecStart = "${pkgs.claude-code}/bin/claude remote-control --name kraken --spawn same-dir --permission-mode default";
       KillSignal = "SIGINT";        # = Ctrl+C, its documented stop
       Restart = "always";           # it exits by itself after ~10 min without internet
