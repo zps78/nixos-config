@@ -5,11 +5,6 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
-    # Only for security fixes that nixos-unstable doesn't have yet (see the
-    # overlay in mkHost). 2026-12-08: Tailscale TS-2026-019 needs >= 1.106.3,
-    # unstable had 1.104.7.
-    nixpkgs-master.url = "github:NixOS/nixpkgs/master";
-
     firefox-addons = {
       url = "gitlab:rycee/nur-expressions?dir=pkgs/firefox-addons";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -146,36 +141,7 @@
                 nixpkgs.hostPlatform = system;
                 nixpkgs.config.allowUnfree = true;
 
-                # Tailscale from nixpkgs master while nixos-unstable is older
-                # than the security fix (TS-2026-019: >= 1.106.3). Switches
-                # itself off once unstable catches up - then delete this and
-                # the nixpkgs-master input.
                 nixpkgs.overlays = [
-                  (final: prev: {
-                    tailscale =
-                      if nixpkgs.lib.versionOlder prev.tailscale.version "1.106.3"
-                      then inputs.nixpkgs-master.legacyPackages.${system}.tailscale
-                      else prev.tailscale;
-                  })
-                  # HandBrake patches its own ffmpeg with contrib/ffmpeg/A*.patch;
-                  # ffmpeg 8.1.4 already contains A26 (movenc
-                  # mov_create_dvd_sub_decoder_specific_info fix), so applying it
-                  # again fails ("Reversed (or previously applied) patch") and
-                  # HandBrake fails to build (nixpkgs unstable + master, 2026-12-27).
-                  # Drops A26 from the patched ffmpeg; a no-op once nixpkgs
-                  # drops it too - then delete this.
-                  (final: prev: {
-                    handbrake = prev.handbrake.override {
-                      ffmpeg_8-full = prev.ffmpeg_8-full // {
-                        overrideAttrs = f: prev.ffmpeg_8-full.overrideAttrs (old:
-                          let new = f old; in new // {
-                            patches = builtins.filter
-                              (p: !nixpkgs.lib.hasInfix "/A26-" (toString p))
-                              (new.patches or [ ]);
-                          });
-                      };
-                    };
-                  })
                   # OnlyOffice's converter (x2t) builds against nodejs-slim's V8.
                   # nixpkgs moved nodejs-slim 24 -> 26 (2026-12-26), and Node 26's
                   # V8 no longer has v8::Context::GetIsolate(), which

@@ -205,22 +205,6 @@
         "type": "github"
       }
     },
-    "nixpkgs-master": {
-      "locked": {
-        "lastModified": 1798805038,
-        "narHash": "sha256-VThnw8b7mhjlcp8PagvxIXJs5/lsFstaePirO54OuH8=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "fd67a2570395a26120de3c2717ead7173c5d065b",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "master",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
     "noctalia": {
       "inputs": {
         "nixpkgs": [
@@ -292,7 +276,6 @@
         "home-manager": "home-manager",
         "mattpocock-skills": "mattpocock-skills",
         "nixpkgs": "nixpkgs",
-        "nixpkgs-master": "nixpkgs-master",
         "noctalia": "noctalia",
         "noctalia-greeter": "noctalia-greeter",
         "plex-tui": "plex-tui",

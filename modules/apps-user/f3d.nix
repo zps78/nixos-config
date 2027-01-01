@@ -50,7 +50,9 @@
     home.packages = with pkgs; [
       (f3d.overrideAttrs (oldAttrs: {
         postInstall = (oldAttrs.postInstall or "") + ''
-          sed -i 's/;model\/3mf$//' $out/share/thumbnailers/f3d-plugin-assimp.thumbnailer
+          t=$out/share/thumbnailers/f3d-plugin-assimp.thumbnailer
+          sed -i '/^MimeType=/s/;model\/3mf\(;\|$\)/\1/' $t
+          if grep -q model/3mf $t; then echo "f3d still claims model/3mf"; exit 1; fi
           sed -i 's/--resolution=%s,%s %i/--resolution=%s,%s --no-background=false %i/' \
             $out/share/thumbnailers/*.thumbnailer
           # Fixed thumbnail colours (the viewer's follow Noctalia, see below).

@@ -30,13 +30,6 @@ let
   home = "/var/lib/rea";
   work = "/mnt/scratch/rea";
 
-  # nixpkgs before 71e646bdd (2026-12-26) builds rea with Node 26, which its skill step
-  # refuses. Newer ones pin Node 24 themselves (no "nodejs" argument): plain package then.
-  rea =
-    if pkgs.rea.override.__functionArgs ? nodejs
-    then pkgs.rea.override { nodejs = pkgs.nodejs_24; }
-    else pkgs.rea;
-
   # Android engine: the version and SHA-256 that REA pins (docs/guides/android, 7.2.0)
   jadxMcp = pkgs.fetchurl {
     url = "https://github.com/1013503897/jadx-headless-mcp/releases/download/v0.8.0/jadx-headless-mcp-0.8.0-all.jar";
@@ -55,7 +48,7 @@ let
       -- /etc/profiles/per-user/rea/bin/rea mcp && claude mcp list
   '';
 
-  tools = [ rea register pkgs.claude-code pkgs.ghidra pkgs.jadx pkgs.binwalk pkgs.unblob pkgs.jdk25 pkgs.file pkgs.unzip ];
+  tools = [ pkgs.rea register pkgs.claude-code pkgs.ghidra pkgs.jadx pkgs.binwalk pkgs.unblob pkgs.jdk25 pkgs.file pkgs.unzip ];
 
   environment = {
     HOME = home;
@@ -136,7 +129,7 @@ in
 
   environment.systemPackages = [ reaShell ];
   environment.etc."rea/ghidra".source = "${pkgs.ghidra}/lib/ghidra";
-  environment.etc."rea/skill".source = "${rea}/share/skills/rea/reverse-engineer-anything";
+  environment.etc."rea/skill".source = "${pkgs.rea}/share/skills/rea/reverse-engineer-anything";
   environment.etc."rea/jdk".source = pkgs.jdk25.home;
   environment.etc."rea/jadx-headless-mcp.jar".source = jadxMcp;
 
