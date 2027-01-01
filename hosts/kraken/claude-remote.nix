@@ -49,7 +49,9 @@ in
     serviceConfig = {
       User = "zp";
       WorkingDirectory = "${home}/zp-hq";
-      ExecStart = "${pkgs.claude-code}/bin/claude remote-control --name kraken --spawn same-dir --permission-mode default";
+      ExecStart = "${pkgs.claude-code}/bin/claude remote-control --name kraken --spawn same-dir --no-create-session-in-dir --permission-mode default";
+      # no session opened in advance: zp-hq is pulled when a session starts, so one left
+      # waiting for days would have old notes
       KillSignal = "SIGINT";        # = Ctrl+C, its documented stop
       Restart = "always";           # it exits by itself after ~10 min without internet
       RestartSec = 60;
