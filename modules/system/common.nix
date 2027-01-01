@@ -77,22 +77,24 @@
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
   nix.settings.auto-optimise-store = true;
 
-  nix.gc = {
-    automatic = true;
-    dates = "weekly";
-    options = "--delete-older-than 30d";
+  # Weekly cleanup: a generation goes only when it is older than 7 days AND not
+  # among the newest 8 (user 2027-01-01; was 30 days, which kept 37 on kuro).
+  # --no-gcroots: nh would also delete old `nix build -o` links in the homes -
+  # on kraken those hold tools in use (~/axia-tools, ~/lwr/hb).
+  programs.nh = {
+    enable = true;
+    clean = {
+      enable = true;
+      dates = "weekly";
+      extraArgs = "--keep 8 --keep-since 7d --no-gcroots --no-direnv";
+    };
   };
 
-  # NixOS's nix.gc module sets Persistent=true by default on the
-  # generated timer: if a host is off during its scheduled weekly
-  # window, GC fires immediately on the very next boot instead of
-  # waiting for the next weekly slot - a bad moment for it, competing
-  # for disk I/O right as a user starts doing things. Confirmed doing
-  # exactly this on krieger (timer's own LAST-fire timestamp was 6
-  # seconds after boot) while a game install was starting, deleting
-  # several old bottles/wine store paths at the same time. Waiting for
-  # the next real weekly slot instead avoids that ambush.
-  systemd.timers.nix-gc.timerConfig.Persistent = lib.mkForce false;
+  # The module sets Persistent=true on the timer: if a host is off during
+  # its weekly slot, the cleanup fires right at the next boot - a bad moment
+  # for it, competing for disk I/O as a user starts doing things (seen on
+  # krieger with nix.gc, 6 seconds after boot). Wait for the next slot.
+  systemd.timers.nh-clean.timerConfig.Persistent = lib.mkForce false;
 
   ############################################################
   # Allow redistributable firmware (Wi-Fi, GPU, CPU microcode, etc.)
