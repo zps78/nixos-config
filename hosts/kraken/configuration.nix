@@ -45,6 +45,7 @@ in
     ./uniwatch.nix                 # every 2 h: university application status page -> ntfy on any change
     ./gowa.nix                     # WhatsApp linked device + REST API on loopback (SkyRostarr's roster messages)
     ./claude-remote.nix            # Claude Code + Remote Control: sessions on kraken from the Claude app
+    ./rea.nix                      # REA (reverse engineering with Claude): restricted user + own Remote Control
     ../../modules/desktop          # options only here: myDesktop.stack = "none"
     ../../modules/apps-system
     ../../modules/hardware
