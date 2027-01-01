@@ -2,16 +2,22 @@
 #
 # Strata (github.com/Niko1221/Strata): local LLM server, OpenAI-compatible
 # at http://kraken:8091/v1 (Anthropic-compatible at the root), for
-# ONLYOFFICE's AI plugin and FreeCAD. Model: Qwen4-35B-A3B, ISTA's
-# GSQ-RCO IQ3_XXS build (15.5 GB, ~14 GB on the GPU, ~100% of BF16 on
-# ISTA's tests) - fits the 4060 Ti whole (2026-12-14).
+# ONLYOFFICE's AI plugin and FreeCAD. Model: Qwen4-35B-A3B, GSQ-RCO
+# IQ3_XXS (15.5 GB, ~15 of the 4060 Ti's 16 GB) - since 2027-01-01 SC117's
+# abliterated (fewer refusals) edit of ISTA's file, same size and speed.
+# It is a third party's edit, so check answers that matter.
+#   - strata-model.service downloads it once (pinned hash) into ownDir
+#   - Strata still lists it as qwen4-35b-a3b-gsq-rco-iq3_xxs (it runs as that
+#     build), so Nextcloud, ONLYOFFICE and FreeCAD need no change
+#   - Strata re-checks a file that isn't ISTA's on every start: ~30 s more
+#   - back to ISTA's: abliterated = false below, rebuild, done
 #
 # On demand, like the disk spin-down: it holds ~14 of the GPU's 16 GB, which
 # Plex transcoding, Immich ML and kraken's games also want. So
 #   - strata-proxy.socket listens on :8091 (LAN + tailnet; never the tunnel)
 #   - the first connection starts strata-proxy.service, which pulls in the
 #     container and waits until it reports healthy (first request: model
-#     load, ~1-2 min; the very first start downloads ~37 GB)
+#     load, ~2 min; the very first start downloads the model)
 #   - systemd-socket-proxyd exits after 30 min without connections, and
 #     the container (StopWhenUnneeded) stops with it, freeing the GPU.
 # API key: Strata generates one into /data on first start; show it with
@@ -25,6 +31,18 @@ let
   dataDir = "/mnt/scratch/strata";   # NVMe: the engine reads model files while running
   unit = "${config.virtualisation.oci-containers.backend}-strata";
   podman = lib.getExe config.virtualisation.podman.package;
+
+  # true: SC117's abliterated model; false: ISTA's original (Strata's own copy).
+  abliterated = true;
+  # Where the abliterated one lives, under dataDir (= /data in the container).
+  ownDir = "own-models/qwen4-abliterated";
+  modelId = "qwen4-35b-a3b-gsq-rco-iq3_xxs";   # Strata's name for it, either way
+  hf = "https://huggingface.co";
+  modelUrl = "${hf}/SC117/Qwen4-35B-A3B-abliterated-GSQ-RCO-GGUF/resolve/7537e20826ed866147741384cc10877f89b8198f/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-abliterated-00001-of-00002.gguf";
+  modelSha = "8c10000e08a4c97def0fdddf0aeda3bb9c801c832eb256d56aee03c0b5e4b4f3";
+  # The n-gram table every build needs next to it (21.8 GB, unmodified).
+  tableUrl = "${hf}/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/resolve/5b8788d17dd22efd7ba0b78c05ac2d02ce35a121/ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf";
+  tableSha = "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e";
 
   waitHealthy = pkgs.writeShellScript "strata-wait-healthy" ''
     # the image's HEALTHCHECK turns "healthy" once the model is loaded
@@ -48,6 +66,8 @@ in
       CONTEXT = "64k";      # ~0.6 GB of chat memory; leaves room on the card
       VISION = "off";
       TZ = config.time.timeZone;
+    } // lib.optionalAttrs abliterated {
+      MODEL_PATH = "/data/${ownDir}";   # our own files instead of ISTA's download
     };
     extraOptions = [
       "--device=nvidia.com/gpu=all"
@@ -66,6 +86,62 @@ in
       StopWhenUnneeded = true;      # stops when strata-proxy exits (idle)
     };
     # (start timeout: oci-containers sets 0 = none; strata-proxy's wait bounds it)
+  };
+
+  # Before every container start: download the model if it isn't there yet, and
+  # clean up after a switch. Pulled in by the container alone, so a rebuild
+  # never waits for the download.
+  systemd.services.strata-model = {
+    description = "Strata's model files (download once, clean up after a switch)";
+    requiredBy = [ "${unit}.service" ];
+    before = [ "${unit}.service" ];
+    unitConfig.RequiresMountsFor = [ dataDir ];
+    path = [ pkgs.curl pkgs.coreutils ];
+    serviceConfig = {
+      Type = "oneshot";
+      TimeoutStartSec = "infinity";
+    };
+    script = ''
+      # After a switch Strata would go on with its saved run settings, which
+      # name the other model's files. Its pack and prepared files go too: it
+      # recognises a model by its first and last MiB, the same in both, so it
+      # wouldn't notice they came from the other one. It makes them again in
+      # about a minute.
+      want=${if abliterated then modelSha else "ista"}
+      active=${dataDir}/active-model
+      if [ "$(cat $active 2>/dev/null)" != "$want" ]; then
+        echo "model changed: removing what Strata prepared from the previous one"
+        rm -rf ${dataDir}/install/strata-${modelId}.json \
+               ${dataDir}/Strata-data/packs/${modelId} \
+               ${dataDir}/Strata-data/models/qwen4-35b-a3b/prepared
+        echo "$want" > $active
+      fi
+    '' + lib.optionalString abliterated ''
+      mkdir -p ${dataDir}/${ownDir}
+      cd ${dataDir}/${ownDir}
+
+      fetch() {   # name url sha256
+        [ -e "$1" ] && return 0
+        echo "downloading $1"
+        curl -fsSL --retry 5 --retry-all-errors -C - -o "$1.download" "$2"
+        if ! echo "$3  $1.download" | sha256sum -c -; then
+          rm -f "$1.download"
+          echo "wrong checksum - deleted, the next start downloads it again" >&2
+          exit 1
+        fi
+        mv "$1.download" "$1"
+      }
+
+      # Strata looks for ISTA's file names.
+      fetch Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf ${modelUrl} ${modelSha}
+
+      # The table is byte for byte the one Strata downloaded for ISTA's build
+      # (under Unsloth's name): use that copy if it's there.
+      table=Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf
+      have=../../Strata-data/models/qwen4-35b-a3b/$table
+      if [ ! -e "$table" ] && [ -e "$have" ]; then ln -sfn "$have" "$table"; fi
+      fetch "$table" ${tableUrl} ${tableSha}
+    '';
   };
 
   systemd.sockets.strata-proxy = {
@@ -150,7 +226,7 @@ in
       fi
       set_ url "http://127.0.0.1:${toString port}/v1"
       set_ service_name "Strata on kraken (Qwen4)"
-      set_ default_completion_model_id "qwen4-35b-a3b-gsq-rco-iq3_xxs"
+      set_ default_completion_model_id "${modelId}"
       set_ request_timeout 600              # first request after idle waits for the model load
       set_ max_tokens 8000                  # Qwen4 thinks first; 1000 gives empty answers
       set_ llm_extra_params '{"reasoning_effort":"low"}'
