@@ -5,6 +5,7 @@
   # Import modules
   imports = [
     ./hardware-configuration.nix
+    ./panel-switch.nix             # built-in panel off while all three TriCreate arms are on
     ../../modules/desktop
     ../../modules/apps-system
     ../../modules/hardware

@@ -24,6 +24,8 @@
 // arms use all three, so the internal panel gets none and niri reports it
 // "not connected" (lid state is irrelevant). It's 3 externals OR the
 // panel + 2 externals - never all four.
+// ../panel-switch.nix gives the panel's slot to the third arm when docked and
+// back when undocked.
 //
 // Internal panel (eDP-1) stays defined below for undocked use, but
 // niri only drives outputs that are actually connected, so this
