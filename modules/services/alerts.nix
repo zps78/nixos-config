@@ -37,9 +37,16 @@ let
       topic="$(cat ${topicFile})"
       body="$(cat)"
       [ -n "$body" ] || body="$title"
-      curl -fsS -m 20 --retry 3 --retry-delay 5 -o /dev/null \
-        -H "Title: $title" -H "Priority: $prio" -H "Tags: $tags" \
-        --data-binary "$body" "${cfg.server}/$topic"
+      # a new curl per attempt: curl --retry reuses a failed name lookup
+      # ("Negative DNS entry"), so alerts from a boot or a short outage were lost
+      # (2027-01-01). ~1 min in all.
+      for pause in 5 10 15 30 0; do
+        curl -fsS -m 20 -o /dev/null \
+          -H "Title: $title" -H "Priority: $prio" -H "Tags: $tags" \
+          --data-binary "$body" "${cfg.server}/$topic" && exit 0
+        sleep "$pause"
+      done
+      echo "ntfy-send: giving up: $title" >&2; exit 1
     '';
   };
 

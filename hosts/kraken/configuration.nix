@@ -11,7 +11,7 @@
 # STATUS: phase 0 (base system). Storage (mergerfs/SnapRAID/sanoid,
 # NFS/SMB), containers and the on-demand Sunshine session come in later
 # phases - see the TODO block at the end.
-{ config, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 
 let
   # LAN addressing. Fixed hosts use the same last octet on the LAN as on
@@ -119,6 +119,12 @@ in
   # (the fleet default is Tailscale-only). Main NIC only: the Sunshine NIC
   # stays closed. Still key-only (myServices.ssh.passwordAuth = false).
   networking.firewall.interfaces.enp4s0.allowedTCPPorts = [ 22 ];
+
+  # boot.nix turns this off fleet-wide (laptops boot faster); without it
+  # network-online.target means nothing, and the ~45 units here that wait for it
+  # (tunnel, tailscaled, containers...) started before the NICs had a link
+  # (2027-01-01). Gives up after 60 s, so a dead LAN only delays the boot.
+  systemd.services.NetworkManager-wait-online.enable = lib.mkForce true;
 
   networking.networkmanager.ensureProfiles.profiles = {
     lan = {
