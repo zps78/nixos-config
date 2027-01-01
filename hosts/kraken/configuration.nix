@@ -126,6 +126,14 @@ in
   # (2027-01-01). Gives up after 60 s, so a dead LAN only delays the boot.
   systemd.services.NetworkManager-wait-online.enable = lib.mkForce true;
 
+  # fwupd takes 25-45 s to start here (most likely waking sleeping disks), but
+  # the refresh gives up on it after 25 s, so the first one after a boot could
+  # fail. Let systemd start fwupd first and wait until it's ready (2027-01-01).
+  systemd.services.fwupd-refresh = {
+    wants = [ "fwupd.service" ];
+    after = [ "fwupd.service" ];
+  };
+
   networking.networkmanager.ensureProfiles.profiles = {
     lan = {
       connection = { id = "lan"; type = "ethernet"; interface-name = "enp4s0"; autoconnect = true; };
