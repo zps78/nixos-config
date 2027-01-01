@@ -172,4 +172,5 @@ in
   # kraken's WhatsApp linked device (hosts/kraken/gowa.nix): its REST API's basic auth,
   # one line APP_BASIC_AUTH=user:password (systemd EnvironmentFile).
   "gowa-env.age".publicKeys = [ zp-personal kraken-host ];
+  "skyrostarr-wahook.age".publicKeys = [ zp-personal kraken-host ];   # GOWA -> SkyRostarr webhook signing secret
 }

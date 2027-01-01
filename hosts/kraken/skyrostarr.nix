@@ -31,6 +31,15 @@
 #   sudo skyrostarr digest --dry-run   the daily summary (skyrostarr-digest, timer off - kept for later)
 #   sudo systemctl start skyrostarr-sync-full   the nightly full run, now
 #   sudo skyrostarr sync --history [--dry-run]   from 2026-01-01 up to the nightly window (1st + 15th)
+#   Team roster PDF (2027-01-01): a colleague whose number is switched on in the settings sends
+#                               "JAN 27" to the SkyRostarr WhatsApp number and gets that month for the
+#                               whole team as an A4 PDF, their own row framed. GOWA posts incoming
+#                               messages to skyrostarr-wahook (127.0.0.1:8098, signed), which queues
+#                               requests in /var/lib/skyrostarr-wa/spool; a path unit starts
+#                               skyrostarr-grid (grid.py drain). Everyone is read from SkyRoster on
+#                               demand, at most every 2 h, into /var/lib/skyrostarr/grid (never the
+#                               calendars' state). Layout (teams, order, unit) in the private config "grid"
+#   sudo skyrostarr-grid JAN 27 [--person KEY] [--out F.pdf] [--refresh]   the same PDF by hand
 #   sudo systemctl start skyrostarr-sync ; journalctl -u skyrostarr-sync
 #
 # The system-specific details (login server, client, API, shift types, projection days) are in
@@ -60,6 +69,12 @@ let
   src = ./skyrostarr;
   script = "${src}/skyrostarr.py";
   webPort = 8099;
+  waPort = 8098;                # incoming WhatsApp messages from GOWA (gowa.nix has the same number)
+  # the team roster PDF: Chromium prints the page; Fira Sans, or the layout shifts
+  gridEnv = {
+    SKYROSTARR_CHROMIUM = "${pkgs.chromium}/bin/chromium";
+    FONTCONFIG_FILE = "${pkgs.makeFontsConf { fontDirectories = [ pkgs.fira-sans ]; }}";
+  };
   meGoogle = "SkyRostarr-ZP";   # my roster mirrored to a Google calendar too, in the account of google-login
   env = "SKYROSTARR_STATE=/var/lib/skyrostarr SKYROSTARR_CONFIG=${config.age.secrets.skyrostarr-config.path}"
     + " SKYROSTARR_CALENDAR=roster SKYROSTARR_ME_GOOGLE=${meGoogle} NEXTCLOUD_URL=https://${config.myServices.nextcloud.hostName} NEXTCLOUD_USER=zp"
@@ -93,7 +108,15 @@ let
     # state has them, when edited or deleted by hand - from the state only (no SkyRoster requests),
     # only what changed since the last round (Google sync token); skips a round while a sync runs
     skyrostarr-repair    = { what = "put back hand edits, colleagues' Google calendars"; cmd = "repair"; when = "*:00/15:00"; timeout = "15min"; grace = "3"; };
+    # WhatsApp requests for the team roster PDF (2027-01-01): started by skyrostarr-grid.path when
+    # the listener queues one; reads everyone first when the last read is over 2 h old
+    skyrostarr-grid      = { what = "team roster PDFs asked for by WhatsApp"; exec = "${src}/grid.py drain";
+                             timeout = "20min"; grace = "0"; timer = false; env = gridEnv; rw = [ "/var/lib/skyrostarr-wa" ]; };
   };
+  gridCli = pkgs.writeShellScriptBin "skyrostarr-grid" ''
+    exec env ${env} ${lib.concatStringsSep " " (lib.mapAttrsToList (k: v: "${k}=${v}") gridEnv)} \
+      ${pkgs.python3}/bin/python3 -I ${src}/grid.py "$@"
+  '';
   login = pkgs.writeShellScriptBin "skyrostarr-login" ''
     exec env ${env} ${pkgs.python3}/bin/python3 -I ${script} login
   '';
@@ -132,19 +155,63 @@ let
       CapabilityBoundingSet = "";
     };
   };
+  # incoming WhatsApp messages (wahook.py): checks GOWA's signature and queues "JAN 27"-style
+  # requests - nothing else. Loopback only, writes only its spool, can't see SkyRostarr's state.
+  wahookService = {
+    description = "SkyRostarr WhatsApp requests in (from GOWA)";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "systemd-tmpfiles-setup.service" ];
+    restartTriggers = [ (builtins.hashFile "sha256" ../../secrets/skyrostarr-wahook.age) ];
+    environment = { SKYROSTARR_WA_PORT = toString waPort; SKYROSTARR_WA_SPOOL = "/var/lib/skyrostarr-wa/spool"; };
+    serviceConfig = {
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${src}/wahook.py";
+      LoadCredential = [ "wahook:${config.age.secrets.skyrostarr-wahook.path}" ];
+      Restart = "on-failure";
+      RestartSec = 5;
+      ReadWritePaths = [ "/var/lib/skyrostarr-wa" ];
+      InaccessiblePaths = [ "/var/lib/skyrostarr" ];
+      IPAddressAllow = [ "localhost" ];
+      IPAddressDeny = [ "any" ];
+      NoNewPrivileges = true;
+      PrivateTmp = true;
+      PrivateDevices = true;
+      ProtectSystem = "strict";
+      ProtectHome = true;
+      ProtectKernelTunables = true;
+      ProtectKernelModules = true;
+      ProtectKernelLogs = true;
+      ProtectControlGroups = true;
+      ProtectClock = true;
+      ProtectHostname = true;
+      RestrictAddressFamilies = [ "AF_INET" "AF_INET6" ];
+      RestrictNamespaces = true;
+      RestrictRealtime = true;
+      RestrictSUIDSGID = true;
+      LockPersonality = true;
+      MemoryDenyWriteExecute = true;
+      SystemCallArchitectures = "native";
+      CapabilityBoundingSet = "";
+    };
+  };
 in
 {
   age.secrets.skyroster-nextcloud.file = ../../secrets/skyroster-nextcloud.age;   # root 0400
   age.secrets.skyrostarr-config.file = ../../secrets/skyrostarr-config.age;         # root 0400
+  # WHATSAPP_WEBHOOK_SECRET=<hex>: GOWA signs incoming messages with it, the listener checks (gowa.nix)
+  age.secrets.skyrostarr-wahook.file = ../../secrets/skyrostarr-wahook.age;         # root 0400
 
-  environment.systemPackages = [ cli login ];
+  environment.systemPackages = [ cli login gridCli ];
 
   # the settings page (web.py): stdlib server on loopback, reached via the Cloudflare tunnel
   # (dashboard route -> http://127.0.0.1:8099, Access app in front). Root like the sync (the
   # state dir is root 0700), but it may write only the settings folder, can't see the tokens,
   # and talks to nothing but loopback - no SkyRoster or Google requests from here.
   # The service itself: webService above, merged into systemd.services below.
-  systemd.tmpfiles.rules = [ "d /var/lib/skyrostarr/settings 0700 root root -" ];
+  systemd.tmpfiles.rules = [
+    "d /var/lib/skyrostarr/settings 0700 root root -"
+    "d /var/lib/skyrostarr-wa 0700 root root -"          # the listener's only writable place
+    "d /var/lib/skyrostarr-wa/spool 0700 root root -"
+  ];
 
   # renamed 2026-12-29 (skyroster-sync -> skyrostarr, clear of the employer's SkyRoster): the
   # state folder moves once - session, tokens, every person's events.json. A switch stops the
@@ -166,7 +233,7 @@ in
   # (past changes only in the journal).
   # Each run only touches its own window; a lock keeps them from overlapping.
   systemd.services = lib.mapAttrs (name: v: {
-    description = "Work roster -> calendar sync (${v.what})";
+    description = "SkyRostarr (${v.what})";
     # a rebuild must not kill a running sync (2026-12-26: two quick rebuilds stopped an onboarding
     # fill halfway -> failure alert); it finishes on the old version, the next run uses the new one
     restartIfChanged = false;
@@ -181,10 +248,11 @@ in
       NEXTCLOUD_USER = "zp";
       NTFY_SERVER = lib.optionalString config.myServices.alerts.enable config.myServices.alerts.server;
       SKYROSTARR_GRACE_HOURS = v.grace;
-    };
+    } // (v.env or { });
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${pkgs.python3}/bin/python3 -I ${script} ${v.cmd}";
+      ExecStart = "${pkgs.python3}/bin/python3 -I ${v.exec or "${script} ${v.cmd}"}";
+      ReadWritePaths = v.rw or [ ];
       StateDirectory = "skyrostarr";
       StateDirectoryMode = "0700";
       LoadCredential = [
@@ -209,12 +277,19 @@ in
       LockPersonality = true;
       CapabilityBoundingSet = "";
     };
-  }) runs // { skyrostarr-web = webService; };
+  }) runs // { skyrostarr-web = webService; skyrostarr-wahook = wahookService; };
+
+  # a request queued by the listener starts the PDF run (it takes every file out, so this
+  # fires again only for a new request)
+  systemd.paths.skyrostarr-grid = {
+    wantedBy = [ "paths.target" ];
+    pathConfig = { PathExistsGlob = "/var/lib/skyrostarr-wa/spool/*.json"; Unit = "skyrostarr-grid.service"; };
+  };
 
   systemd.timers = lib.mapAttrs (name: v: {
     wantedBy = [ "timers.target" ];
     timerConfig = { OnCalendar = v.when; RandomizedDelaySec = "5min"; Persistent = true; };
   }) (lib.filterAttrs (_: v: v.timer or true) runs);   # timer = false: the service only, by hand
 
-  myServices.alerts.failureUnits = lib.mkIf config.myServices.alerts.enable (lib.attrNames runs ++ [ "skyrostarr-web" ]);
+  myServices.alerts.failureUnits = lib.mkIf config.myServices.alerts.enable (lib.attrNames runs ++ [ "skyrostarr-web" "skyrostarr-wahook" ]);
 }

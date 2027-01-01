@@ -18,6 +18,10 @@
 #
 # The phone with the number has to come online now and then (WhatsApp drops linked devices of a
 # phone that has been away for a long time).
+#
+# Incoming messages (2027-01-01): GOWA posts them, signed (secrets/skyrostarr-wahook.age:
+# WHATSAPP_WEBHOOK_SECRET=<hex>), to SkyRostarr's loopback listener (skyrostarr.nix,
+# skyrostarr-wahook) - a colleague sends "JAN 27" and gets that month's team roster as a PDF.
 { config, lib, pkgs, ... }:
 
 let
@@ -99,7 +103,8 @@ in
     wantedBy = [ "multi-user.target" ];
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
-    restartTriggers = [ (builtins.hashFile "sha256" ../../secrets/gowa-env.age) ];
+    restartTriggers = [ (builtins.hashFile "sha256" ../../secrets/gowa-env.age)
+                        (builtins.hashFile "sha256" ../../secrets/skyrostarr-wahook.age) ];
     serviceConfig = {
       ExecStart = lib.concatStringsSep " " [
         "${gowa}/bin/gowa rest"
@@ -108,8 +113,10 @@ in
         "--ui-enabled=false --mcp-enabled=false"
         "--auto-download-media=false --auto-reject-call=true"
         "--timezone Europe/Lisbon"
+        # incoming messages only, to SkyRostarr's listener (its secret: WHATSAPP_WEBHOOK_SECRET below)
+        "--webhook http://127.0.0.1:8098/wa --webhook-events message"
       ];
-      EnvironmentFile = config.age.secrets.gowa-env.path;
+      EnvironmentFile = [ config.age.secrets.gowa-env.path config.age.secrets.skyrostarr-wahook.path ];
       # its own spacing of sends (less like a spam bot). Lists count UTC days from pairing, the last
       # value repeats: a new number warms up (one message a day per colleague with changes, ~35 at most)
       Environment = [
