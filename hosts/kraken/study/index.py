@@ -4,7 +4,7 @@ per-video .summary.md files. Module/course overviews come from Strata (cached in
 $STUDY_WORK/overviews.json, so reruns only ask for new modules).
 
 Rerun after the decks are made: lessons then link their .slides.pdf."""
-import json, os, re, sys, urllib.parse, collections
+import collections, glob, json, os, re, sys, urllib.parse
 import common
 import markdown
 from weasyprint import HTML
@@ -134,6 +134,13 @@ def build(course, cache):
         out += ["## Term index", "", "_Terms that come up in two or more lessons, with the lesson codes._", ""]
         out += [f"- **{t}**: {', '.join(cs)}" for t, cs in ti] + [""]
     missing = sum(1 for g, ls in groups.items() if any(l["s"] for l in ls) and not cache.get(f"{course}|{g}"))
+    # every other stage skips a video without an English transcript, so say so here
+    for l in (l for ls in groups.values() for l in ls):
+        full = os.path.join(root, l["base"])
+        if not (os.path.exists(full + ".en.txt") and os.path.exists(full + ".en.srt")):
+            other = [os.path.basename(s) for s in glob.glob(glob.escape(full) + ".[a-z][a-z].srt")]
+            print(f"NO ENGLISH TRANSCRIPT: {l['file']}" + (f" (only {', '.join(other)})" if other else ""), flush=True)
+            missing += 1
     return "\n".join(out), missing
 
 
