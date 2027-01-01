@@ -62,10 +62,13 @@
   #
   # oh-my-posh, themed from ~/.config/oh-my-posh/quick-term.json which
   # Noctalia regenerates from its template on theme changes.
+  # --eval: without it the init script is cached in ~/.cache with the store path
+  # of the first version seen, and every prompt fails once GC removes that one
+  # (kuro 2027-01-01).
   programs.bash = {
     enable = true;
     initExtra = ''
-      eval "$(${pkgs.oh-my-posh}/bin/oh-my-posh init bash --config "$HOME/.config/oh-my-posh/quick-term.json")"
+      eval "$(${pkgs.oh-my-posh}/bin/oh-my-posh init bash --eval --config "$HOME/.config/oh-my-posh/quick-term.json")"
     '';
   };
 }

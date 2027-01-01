@@ -30,13 +30,14 @@
   # colours) the same information in plain characters instead:
   # dotfiles/oh-my-posh/console.json - and a fastfetch overview at each
   # console login (dotfiles/fastfetch/console.jsonc).
+  # --eval: see home/common.nix (a cached init script outlives its store path).
   programs.bash.initExtra = ''
     if [ "$TERM" = linux ]; then
       # a status overview once per console login (not on SSH)
       shopt -q login_shell && ${pkgs.fastfetch}/bin/fastfetch --config ${../../dotfiles/fastfetch/console.jsonc}
-      eval "$(${pkgs.oh-my-posh}/bin/oh-my-posh init bash --config ${../../dotfiles/oh-my-posh/console.json})"
+      eval "$(${pkgs.oh-my-posh}/bin/oh-my-posh init bash --eval --config ${../../dotfiles/oh-my-posh/console.json})"
     else
-      eval "$(${pkgs.oh-my-posh}/bin/oh-my-posh init bash --config ${../../dotfiles/oh-my-posh/server.json})"
+      eval "$(${pkgs.oh-my-posh}/bin/oh-my-posh init bash --eval --config ${../../dotfiles/oh-my-posh/server.json})"
     fi
   '';
 }
