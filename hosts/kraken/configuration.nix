@@ -40,6 +40,7 @@ in
     ./home-assistant.nix           # Home Assistant container on :8123 (LAN + tailnet), BLE via host BlueZ
     ./strata.nix                   # local LLM (Qwen4) for ONLYOFFICE/FreeCAD, on demand on :8091
     ./immich.nix                   # Immich (native, 2026-11-29): photos on vault/photos
+    ./opengym.nix                  # openGym workout tracker: https://gym.jpc.onl (LAN + tailnet only)
     ./skyrostarr.nix               # SkyRostarr: work roster (SkyRoster) -> calendars, WhatsApp on changes, settings page
     ./eschooling-sync.nix          # every 6 h: school calendar (lessons, assessments + reminders) -> Nextcloud
     ./family-calendar-sync.nix     # every 10 min: that calendar <-> the Google family calendar (two-way)
@@ -510,7 +511,8 @@ in
     interfaces                                   = [ "enp4s0" ];
     routerAddress                                = gateway;
     # split DNS: public through the tunnel, direct at home + on the tailnet
-    rewrites = { "cloud.jpc.onl" = lanIp; "office.jpc.onl" = lanIp; };
+    rewrites = { "cloud.jpc.onl" = lanIp; "office.jpc.onl" = lanIp;
+                 "gym.jpc.onl" = lanIp; };                                     # LAN + tailnet only, no tunnel route
     # web UI login (2026-11-30): only once the secret exists, so nothing locks out
     webUsersFile                                 = let f = ../../secrets/adguard-users.age; in if builtins.pathExists f then f else null;
   };
@@ -696,6 +698,11 @@ in
                 url = "http://127.0.0.1:28981";
                 key = "{{HOMEPAGE_VAR_PAPERLESS_KEY}}";          # API token, from secrets/homepage-env.age
               };
+          }; }
+          { openGym = {
+              href = "https://gym.jpc.onl"; icon = "opengym.svg";
+              description = "Workouts + body weight (LAN + tailnet)";
+              siteMonitor = "http://127.0.0.1:3030/api/health";
           }; }
           { "Strata (local AI)" = {
               href = "http://${lanIp}:8091"; icon = "mdi-robot-outline";

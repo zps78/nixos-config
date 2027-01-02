@@ -45,6 +45,13 @@
     # (modules/services/vpn-torrent.nix - qBittorrent behind AirVPN).
     vpn-confinement.url = "github:Maroka-chan/VPN-Confinement";
 
+    # openGym (workout tracker, hosts/kraken/opengym.nix): upstream's own flake
+    # and NixOS module. Pinned to a release tag; main is the development branch.
+    opengym = {
+      url = "github:DuarteSantos8/openGym/v1.4.7?dir=contrib/nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     winapps = {
       url = "github:winapps-org/winapps";
       inputs.nixpkgs.follows = "nixpkgs";
