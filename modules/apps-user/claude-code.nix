@@ -8,6 +8,7 @@
   config = lib.mkIf config.myApps.claude-code.enable {
     home.packages = with pkgs; [
       claude-code
+      python3          # for Claude's scripts and edits (stdlib only; extra packages: nix shell)
     ];
 
     # Matt Pocock's skill pack (flake input mattpocock-skills; update with
